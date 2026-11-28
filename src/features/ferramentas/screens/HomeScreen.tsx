@@ -1,6 +1,4 @@
 import { BottomNavBar, NavigationItem } from '@/shared/components';
-import { authHttp } from '@/features/auth/api/authHttp';
-import { getPasswordGuidance } from '@/features/auth/domain/passwordValidation';
 import { categoriaHttp } from '@/features/ferramentas/api/categoriaHttp';
 import { ferramentaHttp } from '@/features/ferramentas/api/ferramentaHttp';
 import type { Categoria, Ferramenta } from '@/features/ferramentas/types';
@@ -24,9 +22,9 @@ import {
 export default function Home() {
     const router = useRouter();
     const pathname = usePathname();
-    const { session, loading: sessionLoading, logout, updateSession } = useSession();
+    const { session, loading: sessionLoading, logout } = useSession();
     const usuarioId = session?.usuarioId;
-    const activeItem: NavigationItem = pathname === '/perfil' ? 'Perfil' : 'Explorar';
+    const activeItem: NavigationItem = 'Explorar';
     const [menuVisible, setMenuVisible] = useState(false);
     const [userName, setUserName] = useState('USUÁRIO');
     const [categories, setCategories] = useState<Categoria[]>([]);
@@ -37,11 +35,6 @@ export default function Home() {
     const [maxPrice, setMaxPrice] = useState('');
     const [sortOrder, setSortOrder] = useState<'padrao' | 'menor' | 'maior'>('padrao');
     const [priceRangeError, setPriceRangeError] = useState<string | null>(null);
-    const [profileName, setProfileName] = useState('');
-    const [profileEmail, setProfileEmail] = useState('');
-    const [profilePhone, setProfilePhone] = useState('');
-    const [profilePassword, setProfilePassword] = useState('');
-    const [profileLoading, setProfileLoading] = useState(false);
     const [loggingOut, setLoggingOut] = useState(false);
     const [exploreTools, setExploreTools] = useState<Ferramenta[]>([]);
     const [exploreLoading, setExploreLoading] = useState(false);
@@ -72,28 +65,6 @@ export default function Home() {
 
         void loadCategories();
     }, []);
-
-    useEffect(() => {
-        if (activeItem !== 'Perfil' || !usuarioId) {
-            return;
-        }
-
-        const loadProfile = async () => {
-            try {
-                const usuario = await authHttp.buscarPorId(Number(usuarioId));
-                setProfileName(usuario.nome ?? '');
-                setProfileEmail(usuario.email ?? '');
-                setProfilePhone(usuario.telefone ?? '');
-                setProfilePassword('');
-            } catch {
-                setProfileName(session?.nome ?? '');
-                setProfileEmail(session?.email ?? '');
-                setProfilePhone('');
-            }
-        };
-
-        void loadProfile();
-    }, [activeItem, session, usuarioId]);
 
     useEffect(() => {
         if (activeItem !== 'Explorar') {
@@ -194,75 +165,6 @@ export default function Home() {
 
         if (pathname !== '/home') {
             router.replace('/home');
-        }
-    };
-
-    const formatPhone = (value: string) => {
-        const digits = value.replace(/\D/g, '').slice(0, 11);
-
-        if (digits.length <= 2) {
-            return digits;
-        }
-
-        if (digits.length <= 7) {
-            return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
-        }
-
-        return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
-    };
-
-    const handleSaveProfile = async () => {
-        if (!usuarioId) {
-            Alert.alert('Perfil', 'Não foi possível identificar o usuário logado.');
-            return;
-        }
-
-        const nome = profileName.trim();
-        const telefone = profilePhone.replace(/\D/g, '');
-
-        if (!nome || !profileEmail.trim() || !telefone) {
-            Alert.alert('Dados incompletos', 'Preencha nome e telefone para continuar.');
-            return;
-        }
-
-        if (telefone.length < 10) {
-            Alert.alert('Telefone inválido', 'Informe um telefone com DDD e número válidos.');
-            return;
-        }
-
-        if (profilePassword.trim()) {
-            const passwordGuidance = getPasswordGuidance(profilePassword);
-            if (passwordGuidance) {
-                Alert.alert('Nova senha', passwordGuidance);
-                return;
-            }
-        }
-
-        setProfileLoading(true);
-
-        try {
-            const usuarioAtualizado = await authHttp.atualizar(Number(usuarioId), {
-                nome,
-                telefone: telefone,
-                ...(profilePassword.trim() ? { senha: profilePassword.trim() } : {}),
-            });
-
-            await updateSession({
-                usuarioId: String(usuarioAtualizado.id),
-                email: usuarioAtualizado.email,
-                nome: usuarioAtualizado.nome,
-            });
-
-            setUserName(usuarioAtualizado.nome);
-            setProfileName(usuarioAtualizado.nome);
-            setProfileEmail(usuarioAtualizado.email);
-            setProfilePhone(formatPhone(usuarioAtualizado.telefone));
-            setProfilePassword('');
-            Alert.alert('Perfil atualizado', 'Suas informações foram salvas com sucesso.');
-        } catch (error) {
-            Alert.alert('Erro ao salvar', error instanceof Error ? error.message : 'Não foi possível atualizar o perfil.');
-        } finally {
-            setProfileLoading(false);
         }
     };
 
@@ -389,60 +291,6 @@ export default function Home() {
                     </View>
                 </View>
 
-                {activeItem === 'Perfil' ? (
-                    <ScrollView
-                        showsVerticalScrollIndicator={false}
-                        contentContainerStyle={styles.profileScrollContent}
-                    >
-                        <View style={styles.profileCard}>
-                            <Text style={styles.profileTitle}>Meu perfil</Text>
-                            <Text style={styles.profileSubtitle}>Atualize suas informações pessoais.</Text>
-
-                            <Text style={styles.fieldLabel}>Nome</Text>
-                            <TextInput
-                                value={profileName}
-                                onChangeText={setProfileName}
-                                placeholder="Seu nome completo"
-                                style={styles.input}
-                                autoCapitalize="words"
-                            />
-
-                            <Text style={styles.fieldLabel}>E-mail</Text>
-                            <View style={[styles.input, styles.disabledInput]}>
-                                <Text style={styles.disabledInputText}>{profileEmail}</Text>
-                            </View>
-
-                            <Text style={styles.fieldLabel}>Telefone</Text>
-                            <TextInput
-                                value={profilePhone}
-                                onChangeText={(value) => setProfilePhone(formatPhone(value))}
-                                placeholder="(11) 99999-9999"
-                                keyboardType="phone-pad"
-                                style={styles.input}
-                            />
-
-                            <Text style={styles.fieldLabel}>Nova senha (opcional)</Text>
-                            <TextInput
-                                value={profilePassword}
-                                onChangeText={setProfilePassword}
-                                placeholder="Digite uma nova senha"
-                                secureTextEntry
-                                style={styles.input}
-                            />
-
-                            <TouchableOpacity
-                                style={styles.saveProfileButton}
-                                onPress={handleSaveProfile}
-                                disabled={profileLoading}
-                                activeOpacity={0.9}
-                            >
-                                <Text style={styles.saveProfileButtonText}>
-                                    {profileLoading ? 'SALVANDO...' : 'SALVAR ALTERAÇÕES'}
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-                    </ScrollView>
-                ) : activeItem === 'Explorar' ? (
                     <ScrollView
                         showsVerticalScrollIndicator={false}
                         contentContainerStyle={styles.exploreScrollContent}
@@ -619,15 +467,6 @@ export default function Home() {
                             </View>
                         )}
                     </ScrollView>
-                ) : (
-                    <View style={styles.emptyState}>
-                        <MaterialCommunityIcons name="tools" size={54} color="#E85D04" />
-                        <Text style={styles.emptyTitle}>Encontre a ferramenta ideal</Text>
-                        <Text style={styles.emptySubtitle}>
-                            Explore ferramentas disponíveis para alugar perto de você.
-                        </Text>
-                    </View>
-                )}
             </View>
 
             <BottomNavBar
@@ -825,55 +664,6 @@ const styles = StyleSheet.create({
     clearButtonText: {
         color: '#475467',
         fontSize: 12,
-        fontWeight: '700',
-    },
-    profileScrollContent: {
-        paddingBottom: 20,
-    },
-    profileCard: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 18,
-        padding: 18,
-    },
-    profileTitle: {
-        color: '#1F3D4A',
-        fontSize: 24,
-        fontWeight: '700',
-    },
-    profileSubtitle: {
-        color: '#6B7280',
-        fontSize: 14,
-        marginBottom: 18,
-        marginTop: 6,
-    },
-    input: {
-        backgroundColor: '#F9FAFB',
-        borderColor: '#D5DCE3',
-        borderRadius: 12,
-        borderWidth: 1,
-        color: '#1F3D4A',
-        fontSize: 15,
-        marginBottom: 14,
-        paddingHorizontal: 14,
-        paddingVertical: 12,
-    },
-    disabledInput: {
-        justifyContent: 'center',
-    },
-    disabledInputText: {
-        color: '#6B7280',
-        fontSize: 15,
-    },
-    saveProfileButton: {
-        alignItems: 'center',
-        backgroundColor: '#E85D04',
-        borderRadius: 12,
-        marginTop: 8,
-        paddingVertical: 14,
-    },
-    saveProfileButtonText: {
-        color: '#FFFFFF',
-        fontSize: 14,
         fontWeight: '700',
     },
     sortRow: {
