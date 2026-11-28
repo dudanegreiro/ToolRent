@@ -1,6 +1,12 @@
 import { BottomNavBar, NavigationItem } from '@/shared/components';
 import { useCategorias } from '@/features/ferramentas/hooks/useCategorias';
 import { ferramentaHttp } from '@/features/ferramentas/api/ferramentaHttp';
+import {
+    exploreFerramentas,
+    parsePriceFilter,
+    validateExploreFilters,
+    type ExploreFilters,
+} from '@/features/ferramentas/domain/exploracao';
 import type { Ferramenta } from '@/features/ferramentas/types';
 import { useSession } from '@/features/auth/useSession';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -74,56 +80,45 @@ export default function Home() {
             setExploreError(null);
 
             try {
-                const allTools = await ferramentaHttp.listar();
-                const normalizedSearch = searchTerm.trim().toLowerCase();
-                const parsedMin = minPrice.trim() === '' ? null : Number(minPrice);
-                const parsedMax = maxPrice.trim() === '' ? null : Number(maxPrice);
+                const filters: ExploreFilters = {
+                    searchText: searchTerm,
+                    categoryId: selectedCategoryId,
+                    onlyAvailable: showOnlyAvailable,
+                    minPrice: parsePriceFilter(minPrice),
+                    maxPrice: parsePriceFilter(maxPrice),
+                    sortOrder,
+                };
+                validateExploreFilters(filters);
 
-                if (
-                    (parsedMin !== null && Number.isNaN(parsedMin)) ||
-                    (parsedMax !== null && Number.isNaN(parsedMax)) ||
-                    (parsedMin !== null && parsedMax !== null && parsedMin > parsedMax)
-                ) {
-                    setPriceRangeError('A faixa máxima deve ser maior ou igual à mínima.');
-                    setExploreTools([]);
-                    setExploreLoading(false);
-                    return;
-                }
+                const allTools = await ferramentaHttp.listar({
+                    texto: filters.searchText,
+                    categoria_id: filters.categoryId ?? undefined,
+                    disponibilidade: filters.onlyAvailable,
+                    preco_min: filters.minPrice ?? undefined,
+                    preco_max: filters.maxPrice ?? undefined,
+                    ordenar: filters.sortOrder,
+                    excluir_usuario_id: usuarioId,
+                });
+                const filteredTools = exploreFerramentas(allTools, usuarioId ?? null, filters);
 
                 setPriceRangeError(null);
-
-                const othersTools = allTools.filter((tool) => {
-                    const isOtherUser = String(tool.usuario_id) !== String(usuarioId ?? '');
-                    const matchesCategory = selectedCategoryId === null || tool.categoria_id === selectedCategoryId;
-                    const matchesAvailability = !showOnlyAvailable || tool.disponibilidade;
-                    const haystack = `${tool.nome} ${tool.marca} ${tool.modelo}`.toLowerCase();
-                    const matchesSearch = !normalizedSearch || haystack.includes(normalizedSearch);
-                    const priceValue = Number(tool.preco_diaria);
-                    const matchesMinPrice = parsedMin === null || priceValue >= parsedMin;
-                    const matchesMaxPrice = parsedMax === null || priceValue <= parsedMax;
-
-                    return isOtherUser && matchesCategory && matchesAvailability && matchesSearch && matchesMinPrice && matchesMaxPrice;
-                });
-
-                const sortedTools = [...othersTools].sort((a, b) => {
-                    if (sortOrder === 'menor') {
-                        return Number(a.preco_diaria) - Number(b.preco_diaria);
-                    }
-
-                    if (sortOrder === 'maior') {
-                        return Number(b.preco_diaria) - Number(a.preco_diaria);
-                    }
-
-                    return 0;
-                });
-
-                setExploreTools(sortedTools);
+                setExploreTools(filteredTools);
             } catch (error) {
-                setExploreError(
-                    error instanceof Error
-                        ? error.message
-                        : 'Não foi possível carregar os anúncios.',
-                );
+                const message = error instanceof Error
+                    ? error.message
+                    : 'Não foi possível carregar os anúncios.';
+
+                if (
+                    message.includes('faixa')
+                    || message.includes('preço')
+                    || message.includes('categoria')
+                    || message.includes('ordenação')
+                ) {
+                    setPriceRangeError(message);
+                    setExploreTools([]);
+                } else {
+                    setExploreError(message);
+                }
             } finally {
                 setExploreLoading(false);
             }
