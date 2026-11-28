@@ -11,9 +11,9 @@ src/
 │   ├── auth/             # Login, cadastro e dados do usuário
 │   │   ├── api/          # Implementação HTTP (chama o backend)
 │   │   ├── components/
-│   │   ├── domain/       # Política de acesso às rotas privadas
-│   │   ├── screens/
-│   │   ├── services/     # "Contratos" (repositórios) e regras que usam eles
+│   │   ├── domain/       # Validação do perfil e política de acesso às rotas
+│   │   ├── screens/     # Inclui a tela de edição do perfil
+│   │   ├── services/    # Contratos e regras que usam os repositórios
 │   │   └── types.ts
 │   ├── alugueis/         # Rota protegida do painel de aluguéis
 │   ├── anuncios/         # Fluxo de criar anúncio e "Meus anúncios"
@@ -43,7 +43,7 @@ src/
 3. **`shared/` não importa nada de `features/`.** O `shared` é a base e as features usam ele, nunca o contrário.
 4. **Não pode ter dependência circular entre features.** Hoje as dependências são estas:
    - `anuncios` usa `ferramentas`, porque o anúncio cria uma ferramenta, e `auth`, para usar a sessão nas telas privadas.
-   - `ferramentas` usa `auth`, porque a Home tem a aba de perfil.
+   - `ferramentas` usa `auth` para consultar a sessão; a edição do perfil pertence a `auth`.
    - `auth` não usa nenhuma outra feature.
 5. **Os imports usam o alias `@/`**, que aponta para `src/`. A única exceção está explicada na tabela de decisões abaixo.
 6. **O layout raiz protege rotas privadas.** Perfil, anúncios próprios, aluguéis e etapas de publicação exigem sessão local não expirada; a validade local atual é de 24 horas.
@@ -69,7 +69,7 @@ Essas regras são conferidas automaticamente pelo arquivo `tests/arquitetura.tes
 - **As telas grandes não foram quebradas em partes menores.** A `HomeScreen.tsx` e a `FerramentaDetalhesScreen.tsx` têm mais de 900 linhas cada. Quebrar elas mudaria muita coisa de uma vez e aumentaria a chance de conflito com o trabalho das outras pessoas.
 - **Os filtros da aba Explorar continuam dentro da `HomeScreen`.** Eles poderiam virar uma função em `domain/`, mas isso fica para quando a tela for dividida.
 - **Os estilos repetidos (cores, espaçamentos) continuam em cada tela.** Os tokens de tema são tarefa da Pessoa 2.
-- **As validações dos formulários continuam nas telas.** Os validadores são tarefa da Pessoa 3. Os testes deles devem entrar na pasta `tests/`, com nome terminado em `.test.mjs`, que o `npm test` já roda.
+- **As validações dos formulários existentes continuam nas telas.** A validação do perfil fica em `features/auth/domain/profileValidation.ts` e sua atualização em `features/auth/services/profileService.ts`; os testes ficam em `tests/` com nome terminado em `.test.mjs`.
 - **Os componentes com nome em inglês (`PriceForm`, `AdDetailsForm`) não foram renomeados.** Renomear só trocaria nomes, sem melhorar o código.
 - **O backend não ganhou autenticação por token.** A rota de usuários continua pública e o login não devolve token. Isso é a tarefa opcional da Aula 14.
 - **O `ALLOWED_HOSTS` do Django continua com um IP fixo da rede local.** Ele é usado para testar no celular. Se o IP mudar, é preciso editar o `settings.py`.
