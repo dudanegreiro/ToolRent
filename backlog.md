@@ -109,6 +109,16 @@ Como locatário, quero encontrar ferramentas próximas ou em determinada cidade.
 ### US19 — Abrir detalhes
 Como locatário, quero ver fotos, descrição, preços, condições e localização.
 
+**Origem:** RF25 e RNF9.
+
+**Critério verificável:** abrir `/ferramenta-detalhes?id=<id>` carrega os dados e fotos da API; o proprietário autenticado vê editar/excluir e outro usuário vê somente os detalhes públicos, sem ações de proprietário.
+
+**Evidência:** `test_obter_ferramenta_por_id_retorna_detalhes_e_galeria` e `test_obter_ferramenta_inexistente_retorna_nao_encontrado` em `backend/toolrent/tests.py` (Django: 9 testes aprovados); `npm test` (44 testes aprovados); `npx tsc --noEmit` sem erros.
+
+**Fora do escopo desta história:** solicitar aluguel (US26) e aprovar reserva (US29), pois dependem do fluxo de reservas.
+
+**Necessidade separada (RNF21 e RNF22):** as rotas `PATCH` e `DELETE` da ferramenta ainda não autenticam o usuário nem validam a propriedade no servidor (`backend/config/api.py`). A restrição de ações desta tela é apenas de interface; priorizar autorização no backend antes de tratar a edição/exclusão como protegidas.
+
 ### US20 — Publicar anúncio
 Como locador, quero cadastrar uma ferramenta em etapas completas.
 

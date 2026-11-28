@@ -4,6 +4,12 @@ import { request } from '@/shared/http';
 
 // Implementacao do FerramentaRepository chamando o backend Django
 export const ferramentaHttp: FerramentaRepository = {
+    obter(id) {
+        return request<Ferramenta>(`/ferramentas/${id}`, {
+            method: 'GET',
+        });
+    },
+
     listar(filtros = {}) {
         const params = new URLSearchParams();
 
