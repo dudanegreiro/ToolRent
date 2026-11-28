@@ -108,9 +108,9 @@ export default function CadastroForm() {
                 return;
             }
 
-            if (senha.length < 6) {
-                setMensagem('A senha deve ter no mínimo 6 caracteres.');
-                Alert.alert('Senha fraca', 'Use pelo menos 6 caracteres.');
+            if (senha.length < 8) {
+                setMensagem('A senha deve ter no mínimo 8 caracteres.');
+                Alert.alert('Senha fraca', 'Use pelo menos 8 caracteres.');
                 return;
             }
 

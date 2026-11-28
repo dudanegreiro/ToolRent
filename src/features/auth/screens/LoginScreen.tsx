@@ -16,6 +16,7 @@ import {
     LogoSection,
     RegisterLink,
 } from '@/features/auth/components';
+import { isEmailValid } from '@/features/auth/domain/passwordValidation';
 
 export default function Login() {
   const router = useRouter();
@@ -51,6 +52,11 @@ export default function Login() {
       return;
     }
 
+    if (!isEmailValid(emailNormalizado)) {
+      setErroLogin('Informe um e-mail válido, por exemplo: nome@email.com.');
+      return;
+    }
+
     if (!senhaNormalizada) {
       setErroLogin('Digite sua senha para continuar.');
       return;
@@ -76,10 +82,7 @@ export default function Login() {
   };
 
   const handleForgotPassword = () => {
-    Alert.alert(
-      'Recuperar senha',
-      'A recuperação de senha será implementada em breve.'
-    );
+    router.push('/recuperar-senha');
   };
 
   return (

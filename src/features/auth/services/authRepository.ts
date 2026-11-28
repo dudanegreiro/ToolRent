@@ -1,4 +1,13 @@
-import type { AtualizarUsuarioPayload, CadastroPayload, LoginPayload, Usuario } from '@/features/auth/types';
+import type {
+    AtualizarUsuarioPayload,
+    CadastroPayload,
+    LoginPayload,
+    RedefinirSenhaPayload,
+    RedefinirSenhaResponse,
+    SolicitarRedefinicaoPayload,
+    SolicitarRedefinicaoResponse,
+    Usuario,
+} from '@/features/auth/types';
 
 // Lista do que o app precisa fazer com usuarios.
 // O app usa a versao HTTP (auth/api/authHttp.ts) e os testes podem usar uma versao falsa.
@@ -7,4 +16,6 @@ export type AuthRepository = {
     login(dados: LoginPayload): Promise<Usuario>;
     buscarPorId(id: number): Promise<Usuario>;
     atualizar(id: number, dados: AtualizarUsuarioPayload): Promise<Usuario>;
+    solicitarRedefinicao(dados: SolicitarRedefinicaoPayload): Promise<SolicitarRedefinicaoResponse>;
+    redefinirSenha(dados: RedefinirSenhaPayload): Promise<RedefinirSenhaResponse>;
 };

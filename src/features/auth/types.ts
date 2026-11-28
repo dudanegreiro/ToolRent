@@ -27,3 +27,21 @@ export type AtualizarUsuarioPayload = {
     telefone?: string;
     senha?: string;
 };
+
+export type SolicitarRedefinicaoPayload = {
+    email: string;
+};
+
+export type SolicitarRedefinicaoResponse = {
+    message: string;
+    reset_token?: string;
+};
+
+export type RedefinirSenhaPayload = {
+    token: string;
+    nova_senha: string;
+};
+
+export type RedefinirSenhaResponse = {
+    message: string;
+};

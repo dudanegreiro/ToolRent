@@ -115,7 +115,7 @@ Pessoa responsável pela manutenção de dados e moderação, usando o Django Ad
 
 ### Usuários e autenticação
 - RN1. E-mail e CPF são únicos.
-- RN2. Senha possui mínimo definido pela validação e é salva com hash.
+- RN2. Senha possui mínimo de 8 caracteres e é salva com hash.
 - RN3. Login rejeita e-mail ou senha inválidos sem revelar qual deles existe.
 - RN4. A sessão encerra-se por logout, expiração ou `401`.
 - RN5. Usuário somente altera seu próprio perfil e dados autorizados.
@@ -158,6 +158,7 @@ Pessoa responsável pela manutenção de dados e moderação, usando o Django Ad
 
 ## 7. Regras de qualidade e entrega
 
+- **Origem:** US11, US12, RF08, RF09 e RN2. **Critério verificável:** solicitações e redefinições são endereçáveis em `/recuperar-senha` e `/redefinir-senha`; e-mails inválidos informam o formato esperado; a nova senha exige 8 caracteres, exige confirmação igual e é salva por hash. **Evidência automatizada:** `tests/authPassword.test.mjs` valida e-mail e orientação de senha; `npm test` executa os testes; `tutorial-env/bin/python manage.py check` valida a integração Django.
 - **Origem:** US51, RF05, RF06, RF07, RF17, RF33 e RN4. **Critério verificável:** sem sessão ou com sessão expirada, abrir `/perfil`, `/meus-anuncios`, `/alugueis` ou qualquer etapa de publicação redireciona para `/login`; logout remove a sessão e uma sessão local expira após 24 horas. **Evidência automatizada:** `tests/session.test.mjs` verifica prazo, expiração e política de proteção das rotas; `npm test` executa os testes.
 - **Limitação registrada:** o painel de aluguéis ainda não possui integração de domínio/API; `/alugueis` existe como rota protegida com estado vazio informativo. A implementação do fluxo de reservas permanece no backlog (US26–US33).
 - **Limitação de segurança:** a proteção implementada é no cliente e não substitui autenticação/autorização no servidor. A API atual não fornece token de sessão; autorização de operações remotas segue necessária antes de produção (RNF21–RNF22).
