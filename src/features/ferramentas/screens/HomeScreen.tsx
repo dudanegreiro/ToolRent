@@ -3,9 +3,9 @@ import { authHttp } from '@/features/auth/api/authHttp';
 import { categoriaHttp } from '@/features/ferramentas/api/categoriaHttp';
 import { ferramentaHttp } from '@/features/ferramentas/api/ferramentaHttp';
 import type { Categoria, Ferramenta } from '@/features/ferramentas/types';
-import { clearSession, getSession, saveSession } from '@/shared/session';
+import { useSession } from '@/features/auth/useSession';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Href, useLocalSearchParams, useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
@@ -22,7 +22,8 @@ import {
 
 export default function Home() {
     const router = useRouter();
-    const { usuarioId } = useLocalSearchParams<{ usuarioId?: string }>();
+    const { session, loading: sessionLoading, logout, updateSession } = useSession();
+    const usuarioId = session?.usuarioId;
     const [activeItem, setActiveItem] = useState<NavigationItem>('Explorar');
     const [menuVisible, setMenuVisible] = useState(false);
     const [userName, setUserName] = useState('USUÁRIO');
@@ -45,28 +46,17 @@ export default function Home() {
     const [exploreError, setExploreError] = useState<string | null>(null);
 
     useEffect(() => {
-        const verificarSessao = async () => {
-            const session = await getSession();
+        if (sessionLoading) {
+            return;
+        }
 
-            if (!session?.usuarioId) {
-                await clearSession();
-                router.replace('/login');
-                return;
-            }
+        if (!session?.usuarioId) {
+            router.replace('/login');
+            return;
+        }
 
-            setUserName((session.nome ?? 'USUÁRIO').trim() || 'USUÁRIO');
-
-            if (!usuarioId || usuarioId !== session.usuarioId) {
-                router.replace({
-                    pathname: '/home',
-                    params: { usuarioId: session.usuarioId },
-                } as Href);
-                return;
-            }
-        };
-
-        verificarSessao();
-    }, [router, usuarioId]);
+        setUserName((session.nome ?? 'USUÁRIO').trim() || 'USUÁRIO');
+    }, [router, session, sessionLoading]);
 
     useEffect(() => {
         const loadCategories = async () => {
@@ -94,7 +84,6 @@ export default function Home() {
                 setProfilePhone(usuario.telefone ?? '');
                 setProfilePassword('');
             } catch {
-                const session = await getSession();
                 setProfileName(session?.nome ?? '');
                 setProfileEmail(session?.email ?? '');
                 setProfilePhone('');
@@ -102,7 +91,7 @@ export default function Home() {
         };
 
         void loadProfile();
-    }, [activeItem, usuarioId]);
+    }, [activeItem, session, usuarioId]);
 
     useEffect(() => {
         if (activeItem !== 'Explorar') {
@@ -234,7 +223,7 @@ export default function Home() {
                 ...(profilePassword.trim() ? { senha: profilePassword.trim() } : {}),
             });
 
-            await saveSession({
+            await updateSession({
                 usuarioId: String(usuarioAtualizado.id),
                 email: usuarioAtualizado.email,
                 nome: usuarioAtualizado.nome,
@@ -273,13 +262,16 @@ export default function Home() {
         setLoggingOut(true);
 
         try {
-            await clearSession();
+            await logout();
             if (typeof router.dismissAll === 'function') {
                 router.dismissAll();
             }
             router.replace('/login');
-        } catch {
-            router.replace('/login');
+        } catch (error) {
+            Alert.alert(
+                'Erro ao sair',
+                error instanceof Error ? error.message : 'Não foi possível encerrar a sessão.',
+            );
         } finally {
             setLoggingOut(false);
         }

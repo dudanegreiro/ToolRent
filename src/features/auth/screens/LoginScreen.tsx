@@ -1,6 +1,5 @@
-import { authHttp } from '@/features/auth/api/authHttp';
-import { saveSession } from '@/shared/session';
-import { Href, useRouter } from 'expo-router';
+import { useSession } from '@/features/auth/useSession';
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
     Alert,
@@ -20,6 +19,7 @@ import {
 
 export default function Login() {
   const router = useRouter();
+  const { login } = useSession();
 
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
@@ -60,21 +60,10 @@ export default function Login() {
     setErroLogin('');
 
     try {
-      const usuario = await authHttp.login({
-        email: emailNormalizado,
-        senha: senhaNormalizada,
-      });
-      await saveSession({
-        usuarioId: String(usuario.id),
-        email: usuario.email,
-        nome: usuario.nome,
-      });
+      const session = await login(emailNormalizado, senhaNormalizada);
 
-      Alert.alert('Login realizado!', `Bem-vindo ao ToolRent, ${usuario.nome}!`);
-      router.replace({
-        pathname: '/home',
-        params: { usuarioId: String(usuario.id) },
-      } as Href);
+      Alert.alert('Login realizado!', `Bem-vindo ao ToolRent, ${session.nome}!`);
+      router.replace('/home');
     } catch (error) {
       const message = error instanceof Error
         ? error.message

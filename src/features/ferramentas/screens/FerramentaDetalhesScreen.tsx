@@ -1,7 +1,7 @@
 import { descreverPolitica } from '@/features/ferramentas/domain/politicaCancelamento';
 import { ferramentaHttp } from '@/features/ferramentas/api/ferramentaHttp';
-import { getSession } from '@/shared/session';
 import { goBackOrHome } from '@/shared/navigation';
+import { useSession } from '@/features/auth/useSession';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -412,8 +412,10 @@ function ToolDetailsView({
 export default function FerramentaDetalhes() {
     const router = useRouter();
     const params = useLocalSearchParams<ToolDetailParams>();
+    const { session } = useSession();
     const [selectedImageIndex, setSelectedImageIndex] = useState(0);
-    const [isOwner, setIsOwner] = useState(false);
+    const isOwner = Boolean(session?.usuarioId)
+        && String(session?.usuarioId) === String(params.usuario_id);
     const [isEditing, setIsEditing] = useState(false);
     const [saving, setSaving] = useState(false);
     const [form, setForm] = useState({
@@ -431,15 +433,6 @@ export default function FerramentaDetalhes() {
         disponibilidade: params.disponibilidade !== 'false',
         politica_cancelamento: params.politica_cancelamento ?? 'Flexível',
     });
-
-    useEffect(() => {
-        const checkOwner = async () => {
-            const session = await getSession();
-            setIsOwner(Boolean(session?.usuarioId) && String(session?.usuarioId) === String(params.usuario_id));
-        };
-
-        void checkOwner();
-    }, [params.usuario_id]);
 
     useEffect(() => {
         const nextForm = {

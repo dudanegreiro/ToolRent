@@ -8,6 +8,19 @@ export type UserSession = {
   nome?: string;
 };
 
+function isUserSession(value: unknown): value is UserSession {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const session = value as Record<string, unknown>;
+
+  return typeof session.usuarioId === 'string'
+    && session.usuarioId.trim().length > 0
+    && (session.email === undefined || typeof session.email === 'string')
+    && (session.nome === undefined || typeof session.nome === 'string');
+}
+
 export async function saveSession(session: UserSession) {
   await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(session));
 }
@@ -15,15 +28,25 @@ export async function saveSession(session: UserSession) {
 export async function getSession(): Promise<UserSession | null> {
   const rawValue = await AsyncStorage.getItem(SESSION_KEY);
 
-  if (!rawValue) {
+  if (rawValue === null) {
     return null;
   }
 
+  let parsedValue: unknown;
+
   try {
-    return JSON.parse(rawValue) as UserSession;
+    parsedValue = JSON.parse(rawValue);
   } catch {
+    await AsyncStorage.removeItem(SESSION_KEY);
     return null;
   }
+
+  if (!isUserSession(parsedValue)) {
+    await AsyncStorage.removeItem(SESSION_KEY);
+    return null;
+  }
+
+  return parsedValue;
 }
 
 export async function clearSession() {
