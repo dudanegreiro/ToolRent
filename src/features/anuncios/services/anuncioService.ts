@@ -19,6 +19,14 @@ export async function publicarAnuncio(
 ): Promise<Ferramenta> {
     const { fotosLocais, ...dados } = anuncio;
 
+    if (
+        fotosLocais.length < 1
+        || fotosLocais.length > 6
+        || fotosLocais.some((uri) => !uri.trim())
+    ) {
+        throw new Error('Adicione de 1 a 6 fotos válidas antes de publicar o anúncio.');
+    }
+
     const fotosEnviadas = await Promise.all(
         fotosLocais.map((uri, indice) => fotos.enviar(uri, indice)),
     );

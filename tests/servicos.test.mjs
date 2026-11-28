@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { listarMeusAnuncios, publicarAnuncio } from '../src/features/anuncios/services/anuncioService.ts';
+import { adicionarBlobFotoValidado } from '../src/features/ferramentas/domain/fotoBlob.ts';
 
 // Repositorio falso de ferramentas: guarda o que foi criado numa lista
 function criarFerramentasFalsas() {
@@ -110,6 +111,72 @@ test('publicarAnuncio nao cria a ferramenta se uma foto falhar', async () => {
     );
 
     assert.equal(ferramentas.criadas.length, 0);
+});
+
+test('publicarAnuncio rejeita lista vazia antes de enviar fotos', async () => {
+    const ferramentas = criarFerramentasFalsas();
+    const fotosEnviadas = [];
+
+    await assert.rejects(
+        publicarAnuncio(ferramentas, {
+            async enviar(uri) {
+                fotosEnviadas.push(uri);
+                return { id: 1, url: 'https://exemplo.test/foto.jpg' };
+            },
+        }, { ...anuncioDeExemplo(), fotosLocais: [] }),
+        { message: 'Adicione de 1 a 6 fotos válidas antes de publicar o anúncio.' },
+    );
+
+    assert.deepEqual(fotosEnviadas, []);
+    assert.equal(ferramentas.criadas.length, 0);
+});
+
+test('publicarAnuncio rejeita mais de seis fotos antes de enviar', async () => {
+    const ferramentas = criarFerramentasFalsas();
+    const fotosEnviadas = [];
+
+    await assert.rejects(
+        publicarAnuncio(ferramentas, {
+            async enviar(uri) {
+                fotosEnviadas.push(uri);
+                return { id: 1, url: 'https://exemplo.test/foto.jpg' };
+            },
+        }, { ...anuncioDeExemplo(), fotosLocais: Array(7).fill('file:///foto.jpg') }),
+        { message: 'Adicione de 1 a 6 fotos válidas antes de publicar o anúncio.' },
+    );
+
+    assert.deepEqual(fotosEnviadas, []);
+});
+
+test('blob que nao e imagem nao e adicionado ao envio', () => {
+    const formData = new FormData();
+
+    assert.throws(
+        () => adicionarBlobFotoValidado(formData, new Blob(['texto'], { type: 'text/plain' }), 'foto.jpg'),
+        { message: 'Selecione um arquivo de imagem válido.' },
+    );
+
+    assert.deepEqual([...formData.entries()], []);
+});
+
+test('blob de imagem vazio nao e adicionado ao envio', () => {
+    const formData = new FormData();
+
+    assert.throws(
+        () => adicionarBlobFotoValidado(formData, new Blob([], { type: 'image/jpeg' }), 'foto.jpg'),
+        { message: 'Selecione um arquivo de imagem válido.' },
+    );
+
+    assert.deepEqual([...formData.entries()], []);
+});
+
+test('blob de imagem valido e adicionado ao envio', () => {
+    const formData = new FormData();
+    const foto = new Blob(['imagem'], { type: 'image/jpeg' });
+
+    adicionarBlobFotoValidado(formData, foto, 'foto.jpg');
+
+    assert.equal([...formData.entries()].length, 1);
 });
 
 test('listarMeusAnuncios devolve so as ferramentas do usuario', async () => {
