@@ -1,7 +1,7 @@
 import { BottomNavBar, NavigationItem } from '@/shared/components';
-import { categoriaHttp } from '@/features/ferramentas/api/categoriaHttp';
+import { useCategorias } from '@/features/ferramentas/hooks/useCategorias';
 import { ferramentaHttp } from '@/features/ferramentas/api/ferramentaHttp';
-import type { Categoria, Ferramenta } from '@/features/ferramentas/types';
+import type { Ferramenta } from '@/features/ferramentas/types';
 import { useSession } from '@/features/auth/useSession';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Href, usePathname, useRouter } from 'expo-router';
@@ -27,7 +27,7 @@ export default function Home() {
     const activeItem: NavigationItem = 'Explorar';
     const [menuVisible, setMenuVisible] = useState(false);
     const [userName, setUserName] = useState('USUÁRIO');
-    const [categories, setCategories] = useState<Categoria[]>([]);
+    const { categories, loading: categoriesLoading, error: categoriesError, retry: retryCategories } = useCategorias();
     const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
     const [showOnlyAvailable, setShowOnlyAvailable] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
@@ -54,17 +54,15 @@ export default function Home() {
     }, [router, session, sessionLoading]);
 
     useEffect(() => {
-        const loadCategories = async () => {
-            try {
-                const data = await categoriaHttp.listar();
-                setCategories(data);
-            } catch {
-                setCategories([]);
-            }
-        };
-
-        void loadCategories();
-    }, []);
+        if (
+            selectedCategoryId !== null
+            && !categoriesLoading
+            && !categoriesError
+            && !categories.some((category) => category.id === selectedCategoryId)
+        ) {
+            setSelectedCategoryId(null);
+        }
+    }, [categories, categoriesLoading, categoriesError, selectedCategoryId]);
 
     useEffect(() => {
         if (activeItem !== 'Explorar') {
@@ -320,6 +318,27 @@ export default function Home() {
                                 >
                                     <Text style={[styles.filterChipText, selectedCategoryId === null && styles.filterChipTextActive]}>Todas</Text>
                                 </TouchableOpacity>
+
+                                {categoriesLoading ? (
+                                    <View style={styles.categoryFeedback}>
+                                        <ActivityIndicator size="small" color="#E85D04" />
+                                        <Text style={styles.categoryFeedbackText}>Carregando categorias...</Text>
+                                    </View>
+                                ) : categoriesError ? (
+                                    <TouchableOpacity
+                                        style={styles.categoryRetry}
+                                        onPress={retryCategories}
+                                        activeOpacity={0.8}
+                                    >
+                                        <MaterialCommunityIcons name="refresh" size={16} color="#E85D04" />
+                                        <Text style={styles.categoryRetryText}>Tentar novamente</Text>
+                                    </TouchableOpacity>
+                                ) : categories.length === 0 ? (
+                                    <View style={styles.categoryFeedback}>
+                                        <MaterialCommunityIcons name="shape-outline" size={18} color="#6B7280" />
+                                        <Text style={styles.categoryFeedbackText}>Nenhuma categoria disponível</Text>
+                                    </View>
+                                ) : null}
 
                                 {categories.map((category) => (
                                     <TouchableOpacity
@@ -584,6 +603,33 @@ const styles = StyleSheet.create({
         gap: 8,
         marginTop: 12,
         paddingRight: 8,
+    },
+    categoryFeedback: {
+        alignItems: 'center',
+        flexDirection: 'row',
+        gap: 6,
+        paddingHorizontal: 4,
+        paddingVertical: 8,
+    },
+    categoryFeedbackText: {
+        color: '#6B7280',
+        fontSize: 12,
+        fontWeight: '600',
+    },
+    categoryRetry: {
+        alignItems: 'center',
+        borderColor: '#E85D04',
+        borderRadius: 999,
+        borderWidth: 1,
+        flexDirection: 'row',
+        gap: 5,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+    },
+    categoryRetryText: {
+        color: '#E85D04',
+        fontSize: 12,
+        fontWeight: '700',
     },
     filterChip: {
         backgroundColor: '#F3F4F6',
