@@ -61,6 +61,12 @@ Como usuário, quero navegar pelas principais áreas por endereços estáveis.
 ### US14 — Consultar categorias
 Como usuário, quero selecionar uma categoria para publicar ou filtrar ferramentas.
 
+**Origem:** RF11, RF12 e RF22; RN6 e RN19.
+
+**Critério verificável:** filtros e fluxo de anúncio usam o mesmo repositório HTTP `/categorias`, com estados de carregamento, seleção, retry e lista vazia.
+
+**Evidência:** testes unitários em `tests/categorias.test.mjs`; suite de frontend com 38 testes; suite Django concluída com 3 testes.
+
 ### US15 — Explorar ferramentas
 Como locatário, quero ver ferramentas disponíveis de outros usuários.
 

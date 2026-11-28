@@ -1,10 +1,9 @@
 import CategorySelection from '@/features/anuncios/components/CategorySelection';
-import { categoriaHttp } from '@/features/ferramentas/api/categoriaHttp';
-import type { Categoria } from '@/features/ferramentas/types';
+import { useCategorias } from '@/features/ferramentas/hooks/useCategorias';
 import { goBackOrHome } from '@/shared/navigation';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Href, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
     SafeAreaView,
     ScrollView,
@@ -17,31 +16,8 @@ import {
 export default function Anuncio() {
     const router = useRouter();
     const { usuarioId } = useLocalSearchParams<{ usuarioId?: string }>();
-    const [categories, setCategories] = useState<Categoria[]>([]);
     const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-
-    const loadCategories = async () => {
-        setLoading(true);
-        setError(null);
-
-        try {
-            setCategories(await categoriaHttp.listar());
-        } catch (requestError) {
-            setError(
-                requestError instanceof Error
-                    ? requestError.message
-                    : 'Tente novamente em alguns instantes.',
-            );
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => {
-        void loadCategories();
-    }, []);
+    const { categories, loading, error, retry } = useCategorias();
 
     return (
         <SafeAreaView style={styles.container}>
@@ -79,7 +55,7 @@ export default function Anuncio() {
                     loading={loading}
                     error={error}
                     onSelect={setSelectedCategoryId}
-                    onRetry={() => void loadCategories()}
+                    onRetry={retry}
                 />
 
                 {!loading && !error && categories.length > 0 && (

@@ -50,3 +50,29 @@ class FerramentaUpdateAPITest(TestCase):
         self.ferramenta.refresh_from_db()
         self.assertTrue(self.ferramenta.entrega)
         self.assertFalse(self.ferramenta.disponibilidade)
+
+
+class CategoriaAPITest(TestCase):
+    def test_listar_categorias_retorna_categorias_ordenaveis_pelo_cliente(self):
+        Categoria.objects.create(
+            nome='Furadeiras',
+            descricao='Ferramentas elétricas',
+        )
+        Categoria.objects.create(
+            nome='Jardinagem',
+            descricao='Equipamentos de jardim',
+        )
+
+        response = self.client.get('/api/categorias')
+
+        self.assertEqual(response.status_code, 200)
+        nomes = [categoria['nome'] for categoria in response.json()]
+        self.assertIn('Furadeiras', nomes)
+        self.assertIn('Jardinagem', nomes)
+
+    def test_listar_categorias_retorna_lista_vazia_quando_nao_houver_categorias(self):
+        Categoria.objects.all().delete()
+        response = self.client.get('/api/categorias')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
