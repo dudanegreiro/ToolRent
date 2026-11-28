@@ -51,6 +51,24 @@ class FerramentaUpdateAPITest(TestCase):
         self.assertTrue(self.ferramenta.entrega)
         self.assertFalse(self.ferramenta.disponibilidade)
 
+    def test_obter_ferramenta_por_id_retorna_detalhes_e_galeria(self):
+        self.ferramenta.fotos.create(url='https://example.com/furadeira.jpg')
+
+        response = self.client.get(f'/api/ferramentas/{self.ferramenta.id}')
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body['id'], self.ferramenta.id)
+        self.assertEqual(body['usuario_id'], self.usuario.id)
+        self.assertEqual(body['fotos'], [
+            {'id': self.ferramenta.fotos.get().id, 'url': 'https://example.com/furadeira.jpg'},
+        ])
+
+    def test_obter_ferramenta_inexistente_retorna_nao_encontrado(self):
+        response = self.client.get('/api/ferramentas/99999')
+
+        self.assertEqual(response.status_code, 404)
+
     def test_listar_ferramentas_aplica_filtros_texto_preco_disponibilidade(self):
         segunda = Ferramenta.objects.create(
             nome='Serra',

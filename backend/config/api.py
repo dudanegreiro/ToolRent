@@ -359,6 +359,15 @@ def serializar_ferramenta(request, ferramenta):
 	}
 
 
+@api.get('/ferramentas/{ferramenta_id}', response=FerramentaOutput, tags=['Ferramentas'])
+def obter_ferramenta(request, ferramenta_id: int):
+	ferramenta = get_object_or_404(
+		Ferramenta.objects.select_related('usuario', 'categoria').prefetch_related('fotos'),
+		id=ferramenta_id,
+	)
+	return serializar_ferramenta(request, ferramenta)
+
+
 @api.post('/fotos', response=FotoOutput, tags=['Fotos'])
 def enviar_foto(request, arquivo: UploadedFile = File(...)):
 	foto = Foto.objects.create(arquivo=arquivo)

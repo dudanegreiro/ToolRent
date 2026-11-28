@@ -2,11 +2,13 @@ import { descreverPolitica } from '@/features/ferramentas/domain/politicaCancela
 import { ferramentaHttp } from '@/features/ferramentas/api/ferramentaHttp';
 import { goBackOrHome } from '@/shared/navigation';
 import { useSession } from '@/features/auth/useSession';
+import type { Ferramenta } from '@/features/ferramentas/types';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
     Alert,
+    ActivityIndicator,
     Image,
     SafeAreaView,
     ScrollView,
@@ -409,46 +411,113 @@ function ToolDetailsView({
     );
 }
 
+function toToolDetailParams(tool: Ferramenta): ToolDetailParams {
+    return {
+        id: String(tool.id),
+        nome: tool.nome,
+        marca: tool.marca,
+        modelo: tool.modelo,
+        estado_conservacao: tool.estado_conservacao,
+        descricao: tool.descricao,
+        itens_inclusos: tool.itens_inclusos ?? '',
+        preco_diaria: String(tool.preco_diaria),
+        preco_semanal: String(tool.preco_semanal),
+        periodo_minimo: String(tool.periodo_minimo),
+        exige_caucao: String(tool.exige_caucao),
+        politica_cancelamento: tool.politica_cancelamento,
+        entrega: String(tool.entrega),
+        disponibilidade: String(tool.disponibilidade),
+        status_aprovacao: tool.status_aprovacao,
+        categoria_id: String(tool.categoria_id),
+        usuario_id: String(tool.usuario_id),
+        fotos: JSON.stringify(tool.fotos.map((foto) => foto.url)),
+    };
+}
+
 export default function FerramentaDetalhes() {
     const router = useRouter();
     const params = useLocalSearchParams<ToolDetailParams>();
     const { session } = useSession();
     const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+    const [loadingTool, setLoadingTool] = useState(true);
+    const [toolLoadError, setToolLoadError] = useState<string | null>(null);
+    const [loadedTool, setLoadedTool] = useState<Ferramenta | null>(null);
+    const [loadAttempt, setLoadAttempt] = useState(0);
     const isOwner = Boolean(session?.usuarioId)
-        && String(session?.usuarioId) === String(params.usuario_id);
+        && loadedTool !== null
+        && String(session?.usuarioId) === String(loadedTool.usuario_id);
+    const detailParams = loadedTool ? toToolDetailParams(loadedTool) : params;
     const [isEditing, setIsEditing] = useState(false);
     const [saving, setSaving] = useState(false);
     const [form, setForm] = useState({
-        nome: params.nome ?? '',
-        marca: params.marca ?? '',
-        modelo: params.modelo ?? '',
-        estado_conservacao: params.estado_conservacao ?? '',
-        descricao: params.descricao ?? '',
-        itens_inclusos: params.itens_inclusos ?? '',
-        preco_diaria: params.preco_diaria ?? '0',
-        preco_semanal: params.preco_semanal ?? '0',
-        periodo_minimo: params.periodo_minimo ?? '1',
-        exige_caucao: params.exige_caucao === 'true',
-        entrega: params.entrega === 'true',
-        disponibilidade: params.disponibilidade !== 'false',
-        politica_cancelamento: params.politica_cancelamento ?? 'Flexível',
+        nome: detailParams.nome ?? '',
+        marca: detailParams.marca ?? '',
+        modelo: detailParams.modelo ?? '',
+        estado_conservacao: detailParams.estado_conservacao ?? '',
+        descricao: detailParams.descricao ?? '',
+        itens_inclusos: detailParams.itens_inclusos ?? '',
+        preco_diaria: detailParams.preco_diaria ?? '0',
+        preco_semanal: detailParams.preco_semanal ?? '0',
+        periodo_minimo: detailParams.periodo_minimo ?? '1',
+        exige_caucao: detailParams.exige_caucao === 'true',
+        entrega: detailParams.entrega === 'true',
+        disponibilidade: detailParams.disponibilidade !== 'false',
+        politica_cancelamento: detailParams.politica_cancelamento ?? 'Flexível',
     });
 
     useEffect(() => {
+        let isCurrentRequest = true;
+        const ferramentaId = Number(params.id);
+
+        if (!Number.isSafeInteger(ferramentaId) || ferramentaId <= 0) {
+            setLoadedTool(null);
+            setToolLoadError('Endereço inválido. Abra os detalhes a partir de uma ferramenta válida.');
+            setLoadingTool(false);
+            return () => {
+                isCurrentRequest = false;
+            };
+        }
+
+        setLoadingTool(true);
+        setToolLoadError(null);
+        setLoadedTool(null);
+
+        ferramentaHttp.obter(ferramentaId)
+            .then((tool) => {
+                if (!isCurrentRequest) {
+                    return;
+                }
+
+                setLoadedTool(tool);
+                setLoadingTool(false);
+            })
+            .catch((error: unknown) => {
+                if (isCurrentRequest) {
+                    setToolLoadError(error instanceof Error ? error.message : 'Não foi possível carregar a ferramenta.');
+                    setLoadingTool(false);
+                }
+            });
+
+        return () => {
+            isCurrentRequest = false;
+        };
+    }, [params.id, loadAttempt, router]);
+
+    useEffect(() => {
         const nextForm = {
-            nome: params.nome ?? '',
-            marca: params.marca ?? '',
-            modelo: params.modelo ?? '',
-            estado_conservacao: params.estado_conservacao ?? '',
-            descricao: params.descricao ?? '',
-            itens_inclusos: params.itens_inclusos ?? '',
-            preco_diaria: params.preco_diaria ?? '0',
-            preco_semanal: params.preco_semanal ?? '0',
-            periodo_minimo: params.periodo_minimo ?? '1',
-            exige_caucao: params.exige_caucao === 'true',
-            entrega: params.entrega === 'true',
-            disponibilidade: params.disponibilidade !== 'false',
-            politica_cancelamento: params.politica_cancelamento ?? 'Flexível',
+            nome: detailParams.nome ?? '',
+            marca: detailParams.marca ?? '',
+            modelo: detailParams.modelo ?? '',
+            estado_conservacao: detailParams.estado_conservacao ?? '',
+            descricao: detailParams.descricao ?? '',
+            itens_inclusos: detailParams.itens_inclusos ?? '',
+            preco_diaria: detailParams.preco_diaria ?? '0',
+            preco_semanal: detailParams.preco_semanal ?? '0',
+            periodo_minimo: detailParams.periodo_minimo ?? '1',
+            exige_caucao: detailParams.exige_caucao === 'true',
+            entrega: detailParams.entrega === 'true',
+            disponibilidade: detailParams.disponibilidade !== 'false',
+            politica_cancelamento: detailParams.politica_cancelamento ?? 'Flexível',
         };
 
         setForm((current) => {
@@ -470,28 +539,28 @@ export default function FerramentaDetalhes() {
             return isSame ? current : nextForm;
         });
     }, [
-        params.nome,
-        params.marca,
-        params.modelo,
-        params.estado_conservacao,
-        params.descricao,
-        params.itens_inclusos,
-        params.preco_diaria,
-        params.preco_semanal,
-        params.periodo_minimo,
-        params.exige_caucao,
-        params.entrega,
-        params.disponibilidade,
-        params.politica_cancelamento,
+        detailParams.nome,
+        detailParams.marca,
+        detailParams.modelo,
+        detailParams.estado_conservacao,
+        detailParams.descricao,
+        detailParams.itens_inclusos,
+        detailParams.preco_diaria,
+        detailParams.preco_semanal,
+        detailParams.periodo_minimo,
+        detailParams.exige_caucao,
+        detailParams.entrega,
+        detailParams.disponibilidade,
+        detailParams.politica_cancelamento,
     ]);
 
     const fotoUrls = (() => {
-        if (!params.fotos) {
+        if (!detailParams.fotos) {
             return [] as string[];
         }
 
         try {
-            const parsed = JSON.parse(params.fotos) as string[] | string;
+            const parsed = JSON.parse(detailParams.fotos) as string[] | string;
             const values = Array.isArray(parsed)
                 ? parsed
                 : String(parsed)
@@ -500,7 +569,7 @@ export default function FerramentaDetalhes() {
 
             return values.filter((value): value is string => Boolean(value) && !value.startsWith('blob:') && value.startsWith('http'));
         } catch {
-            return String(params.fotos)
+            return String(detailParams.fotos)
                 .split('|')
                 .map((value) => value.trim())
                 .filter((value): value is string => Boolean(value) && !value.startsWith('blob:') && value.startsWith('http'));
@@ -509,11 +578,10 @@ export default function FerramentaDetalhes() {
 
     useEffect(() => {
         setSelectedImageIndex(0);
-    }, [params.fotos]);
+    }, [detailParams.fotos]);
 
-    const cover = fotoUrls[selectedImageIndex] ?? fotoUrls[0];
-    const price = Number(params.preco_diaria ?? 0);
-    const period = Number(params.periodo_minimo ?? 1);
+    const price = Number(detailParams.preco_diaria ?? 0);
+    const period = Number(detailParams.periodo_minimo ?? 1);
     const canGoPrevious = fotoUrls.length > 1 && selectedImageIndex > 0;
     const canGoNext = fotoUrls.length > 1 && selectedImageIndex < fotoUrls.length - 1;
 
@@ -530,7 +598,7 @@ export default function FerramentaDetalhes() {
     };
 
     const handleDelete = () => {
-        const ferramentaId = Number(params.id ?? 0);
+        const ferramentaId = Number(detailParams.id ?? 0);
         if (!ferramentaId) {
             return;
         }
@@ -544,7 +612,7 @@ export default function FerramentaDetalhes() {
                     try {
                         await ferramentaHttp.excluir(ferramentaId);
                         Alert.alert('Anúncio excluído', 'O anúncio foi removido com sucesso.');
-                        router.replace({ pathname: '/meus-anuncios', params: { usuarioId: params.usuario_id } } as Href);
+                        router.replace({ pathname: '/meus-anuncios', params: { usuarioId: detailParams.usuario_id } } as Href);
                     } catch (error) {
                         Alert.alert('Erro ao excluir', error instanceof Error ? error.message : 'Não foi possível excluir o anúncio.');
                     }
@@ -554,7 +622,7 @@ export default function FerramentaDetalhes() {
     };
 
     const handleSaveEdit = async () => {
-        const ferramentaId = Number(params.id ?? 0);
+        const ferramentaId = Number(detailParams.id ?? 0);
         if (!ferramentaId) {
             return;
         }
@@ -594,21 +662,7 @@ export default function FerramentaDetalhes() {
 
             Alert.alert('Anúncio atualizado', 'As alterações foram salvas com sucesso.');
             setIsEditing(false);
-            router.setParams({
-                nome: updated.nome,
-                marca: updated.marca,
-                modelo: updated.modelo,
-                estado_conservacao: updated.estado_conservacao,
-                descricao: updated.descricao,
-                itens_inclusos: updated.itens_inclusos,
-                preco_diaria: String(updated.preco_diaria),
-                preco_semanal: String(updated.preco_semanal),
-                periodo_minimo: String(updated.periodo_minimo),
-                exige_caucao: String(updated.exige_caucao),
-                politica_cancelamento: updated.politica_cancelamento,
-                entrega: String(updated.entrega),
-                disponibilidade: String(updated.disponibilidade),
-            });
+            setLoadedTool(updated);
         } catch (error) {
             Alert.alert('Erro ao salvar', error instanceof Error ? error.message : 'Não foi possível atualizar o anúncio.');
         } finally {
@@ -625,11 +679,36 @@ export default function FerramentaDetalhes() {
 
     return (
         <SafeAreaView style={styles.container}>
+            {loadingTool || toolLoadError ? (
+                <View style={styles.loadState}>
+                    {loadingTool ? (
+                        <>
+                            <ActivityIndicator size="large" color="#E85D04" />
+                            <Text style={styles.loadMessage}>Carregando ferramenta...</Text>
+                        </>
+                    ) : (
+                        <>
+                            <Text style={styles.loadError}>{toolLoadError}</Text>
+                            <TouchableOpacity
+                                style={styles.retryButton}
+                                onPress={() => {
+                                    setToolLoadError(null);
+                                    setLoadingTool(true);
+                                    setLoadAttempt((attempt) => attempt + 1);
+                                }}
+                                activeOpacity={0.8}
+                            >
+                                <Text style={styles.retryButtonText}>Tentar novamente</Text>
+                            </TouchableOpacity>
+                        </>
+                    )}
+                </View>
+            ) : (
             <ScrollView contentContainerStyle={styles.content}>
                 <View style={styles.header}>
                     <TouchableOpacity
                         style={styles.backButton}
-                        onPress={() => goBackOrHome(router, { usuarioId: params.usuario_id })}
+                        onPress={() => goBackOrHome(router, { usuarioId: detailParams.usuario_id })}
                         accessibilityLabel="Voltar"
                         activeOpacity={0.75}
                     >
@@ -638,7 +717,7 @@ export default function FerramentaDetalhes() {
 
                     <View style={styles.headerCopy}>
                         <Text style={styles.eyebrow}>DETALHE DO ANÚNCIO</Text>
-                        <Text style={styles.title}>{params.nome || 'Ferramenta'}</Text>
+                        <Text style={styles.title}>{detailParams.nome || 'Ferramenta'}</Text>
                     </View>
                 </View>
 
@@ -660,7 +739,7 @@ export default function FerramentaDetalhes() {
                 {isEditing ? (
                     <EditToolForm
                         form={form}
-                        params={params}
+                        params={detailParams}
                         saving={saving}
                         onChange={handleFieldChange}
                         onCancel={() => setIsEditing(false)}
@@ -668,12 +747,13 @@ export default function FerramentaDetalhes() {
                     />
                 ) : (
                     <ToolDetailsView
-                        params={params}
+                        params={detailParams}
                         price={price}
                         period={period}
                     />
                 )}
             </ScrollView>
+            )}
         </SafeAreaView>
     );
 }
@@ -686,6 +766,32 @@ const styles = StyleSheet.create({
     content: {
         paddingHorizontal: 20,
         paddingBottom: 30,
+    },
+    loadState: {
+        alignItems: 'center',
+        flex: 1,
+        justifyContent: 'center',
+        padding: 24,
+    },
+    loadMessage: {
+        color: '#1F3D4A',
+        marginTop: 12,
+    },
+    loadError: {
+        color: '#B42318',
+        textAlign: 'center',
+    },
+    retryButton: {
+        backgroundColor: '#E85D04',
+        borderRadius: 10,
+        marginTop: 16,
+        minHeight: 44,
+        justifyContent: 'center',
+        paddingHorizontal: 18,
+    },
+    retryButtonText: {
+        color: '#FFFFFF',
+        fontWeight: '700',
     },
     header: {
         alignItems: 'center',

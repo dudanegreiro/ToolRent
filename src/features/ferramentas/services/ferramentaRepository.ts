@@ -12,6 +12,7 @@ export type FerramentaRepository = {
         ordenar?: 'padrao' | 'menor' | 'maior';
         excluir_usuario_id?: number | string;
     }): Promise<Ferramenta[]>;
+    obter(id: number): Promise<Ferramenta>;
     criar(dados: FerramentaPayload): Promise<Ferramenta>;
     atualizar(id: number, dados: Partial<FerramentaPayload>): Promise<Ferramenta>;
     excluir(id: number): Promise<{ sucesso: boolean }>;
