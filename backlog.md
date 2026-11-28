@@ -41,6 +41,9 @@ Como usuário, quero continuar autenticado conforme a validade da sessão.
 ### US09 — Sair da conta
 Como usuário, quero encerrar a sessão e proteger meus dados locais.
 
+### US51 — Proteger rotas privadas e expirar sessão
+Como usuário, quero que perfil, anúncios próprios, aluguéis e publicação exijam uma sessão válida e retornem ao login após logout ou expiração.
+
 ### US10 — Editar perfil
 Como usuário, quero atualizar nome e telefone.
 

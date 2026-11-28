@@ -1,9 +1,10 @@
 import { listarMeusAnuncios } from '@/features/anuncios/services/anuncioService';
 import { ferramentaHttp } from '@/features/ferramentas/api/ferramentaHttp';
 import type { Ferramenta } from '@/features/ferramentas/types';
+import { useSession } from '@/features/auth/useSession';
 import { goBackOrHome } from '@/shared/navigation';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Href, useLocalSearchParams, useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
@@ -18,7 +19,8 @@ import {
 
 export default function MeusAnuncios() {
     const router = useRouter();
-    const { usuarioId } = useLocalSearchParams<{ usuarioId?: string }>();
+    const { session } = useSession();
+    const usuarioId = session?.usuarioId;
     const [tools, setTools] = useState<Ferramenta[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -53,7 +55,7 @@ export default function MeusAnuncios() {
             <View style={styles.header}>
                 <TouchableOpacity
                     style={styles.backButton}
-                    onPress={() => goBackOrHome(router, { usuarioId })}
+                    onPress={() => goBackOrHome(router)}
                     activeOpacity={0.75}
                     accessibilityLabel="Voltar"
                 >

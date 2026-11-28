@@ -1,7 +1,9 @@
-import { Stack } from 'expo-router';
+import { Redirect, Stack, useSegments } from 'expo-router';
 import { ActivityIndicator, SafeAreaView, StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { SessionProvider } from '@/features/auth/SessionContext';
 import { useSession } from '@/features/auth/useSession';
+import { shouldRedirectToLogin } from '@/features/auth/domain/sessionPolicy';
+import { isSessionExpired } from '@/shared/sessionPolicy';
 
 export default function RootLayout() {
   return (
@@ -12,7 +14,8 @@ export default function RootLayout() {
 }
 
 function SessionRouter() {
-  const { loading, error, restoreSession } = useSession();
+  const { session, loading, error, restoreSession } = useSession();
+  const segments = useSegments();
 
   if (loading) {
     return (
@@ -31,6 +34,12 @@ function SessionRouter() {
         </TouchableOpacity>
       </SafeAreaView>
     );
+  }
+
+  const hasActiveSession = Boolean(session && !isSessionExpired(session.expiresAt));
+
+  if (shouldRedirectToLogin(segments, hasActiveSession)) {
+    return <Redirect href="/login" />;
   }
 
   return <Stack screenOptions={{ headerShown: false }} />;

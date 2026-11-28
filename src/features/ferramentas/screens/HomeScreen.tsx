@@ -5,7 +5,7 @@ import { ferramentaHttp } from '@/features/ferramentas/api/ferramentaHttp';
 import type { Categoria, Ferramenta } from '@/features/ferramentas/types';
 import { useSession } from '@/features/auth/useSession';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Href, useRouter } from 'expo-router';
+import { Href, usePathname, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
@@ -22,9 +22,10 @@ import {
 
 export default function Home() {
     const router = useRouter();
+    const pathname = usePathname();
     const { session, loading: sessionLoading, logout, updateSession } = useSession();
     const usuarioId = session?.usuarioId;
-    const [activeItem, setActiveItem] = useState<NavigationItem>('Explorar');
+    const activeItem: NavigationItem = pathname === '/perfil' ? 'Perfil' : 'Explorar';
     const [menuVisible, setMenuVisible] = useState(false);
     const [userName, setUserName] = useState('USUÁRIO');
     const [categories, setCategories] = useState<Categoria[]>([]);
@@ -178,7 +179,21 @@ export default function Home() {
             return;
         }
 
-        setActiveItem(item);
+        if (item === 'Aluguéis') {
+            router.push('/alugueis' as Href);
+            return;
+        }
+
+        if (item === 'Perfil') {
+            if (pathname !== '/perfil') {
+                router.push('/perfil' as Href);
+            }
+            return;
+        }
+
+        if (pathname !== '/home') {
+            router.replace('/home');
+        }
     };
 
     const formatPhone = (value: string) => {
