@@ -65,16 +65,43 @@ Como usuário, quero selecionar uma categoria para publicar ou filtrar ferrament
 
 **Critério verificável:** filtros e fluxo de anúncio usam o mesmo repositório HTTP `/categorias`, com estados de carregamento, seleção, retry e lista vazia.
 
-**Evidência:** testes unitários em `tests/categorias.test.mjs`; suite de frontend com 38 testes; suite Django concluída com 3 testes.
+**Evidência:** testes unitários em `tests/categorias.test.mjs`; suite de frontend com 44 testes; suite Django concluída com 7 testes.
 
 ### US15 — Explorar ferramentas
 Como locatário, quero ver ferramentas disponíveis de outros usuários.
 
+**Origem:** RF20.
+
+**Critério verificável:** o resultado exclui ferramentas do usuário autenticado e apresenta estados de carregamento, vazio e falha.
+
+**Evidência:** testes em `tests/exploracao.test.mjs` e testes Django de listagem em `backend/toolrent/tests.py`.
+
 ### US16 — Buscar ferramentas
 Como locatário, quero pesquisar por nome, marca ou modelo.
 
+**Origem:** RF21 e RN17.
+
+**Critério verificável:** a busca é case-insensitive e encontra correspondências em nome, marca ou modelo.
+
+**Evidência:** teste `busca texto ignora maiusculas e considera nome, marca e modelo` em `tests/exploracao.test.mjs`; filtro `icontains` na API `/api/ferramentas`.
+
 ### US17 — Filtrar ferramentas
 Como locatário, quero combinar categoria, preço e disponibilidade.
+
+**Origem:** RF22, RN18 e RN19.
+
+**Critério verificável:** categoria, faixa de preço e disponibilidade podem ser combinados; mínimo negativo, texto numérico inválido, mínimo maior que máximo e categoria inválida são rejeitados.
+
+**Evidência:** testes em `tests/exploracao.test.mjs` e testes Django de faixa inválida e filtros combinados em `backend/toolrent/tests.py`.
+
+### US17.1 — Ordenar resultados da exploração
+Como locatário, quero ordenar anúncios pelo menor ou maior preço.
+
+**Origem:** RF24.
+
+**Critério verificável:** os resultados são ordenados por preço crescente ou decrescente e uma ordenação desconhecida é rejeitada.
+
+**Evidência:** teste `ordena resultados pelo menor e maior preco` em `tests/exploracao.test.mjs`.
 
 ### US18 — Filtrar por localização
 Como locatário, quero encontrar ferramentas próximas ou em determinada cidade.
@@ -182,3 +209,26 @@ Como equipe, queremos uma prévia demonstrável e um registro de entrega.
 
 ### US50 — Conduzir retrospectiva
 Como equipe, queremos evidências do que funcionou e melhorias futuras.
+
+## Registro de qualidade da entrega de exploração
+
+### Defeitos registrados
+
+- O lint geral do projeto possui erros preexistentes de React Hooks em telas fora desta entrega. Esses erros não são falhas desta implementação e devem ser tratados como defeito separado.
+- A entrega não inclui implementação visual ou testes automatizados de navegador. Essa lacuna não altera os critérios unitários da busca e dos filtros.
+
+### Necessidades novas
+
+- RF23 e US18 — implementar filtro por localização/cidade na exploração.
+- Conduzir teste de utilidade somente após estabilizar o fluxo completo, com participante externo ao desenvolvimento e execução da tarefa sem instruções sobre a tela.
+- Registrar observações do teste de utilidade de forma neutra, sem indicar respostas ao participante.
+
+### Registro de utilidade
+
+- Não houve teste de utilidade nesta entrega, portanto não há observações, respostas induzidas ou participantes registrados.
+- A condição para realização futura é o participante ser externo ao desenvolvimento e receber apenas a tarefa, sem explicação prévia da tela.
+
+### Mudanças de requisito
+
+- Não houve mudança em RF20, RF21, RF22 ou RF24 durante esta entrega.
+- Alterações futuras de critérios devem ser incluídas em uma nova história priorizada antes da implementação.

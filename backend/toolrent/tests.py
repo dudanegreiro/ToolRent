@@ -51,6 +51,71 @@ class FerramentaUpdateAPITest(TestCase):
         self.assertTrue(self.ferramenta.entrega)
         self.assertFalse(self.ferramenta.disponibilidade)
 
+    def test_listar_ferramentas_aplica_filtros_texto_preco_disponibilidade(self):
+        segunda = Ferramenta.objects.create(
+            nome='Serra',
+            marca='Makita',
+            modelo='HS7600',
+            estado_conservacao='Novo',
+            descricao='Serra circular',
+            itens_inclusos='',
+            preco_diaria=80,
+            preco_semanal=400,
+            periodo_minimo=1,
+            exige_caucao=False,
+            politica_cancelamento='Flexível',
+            entrega=False,
+            disponibilidade=False,
+            data_cadastro='2024-01-01',
+            usuario=self.usuario,
+            categoria=self.categoria,
+        )
+
+        response = self.client.get(
+            '/api/ferramentas',
+            {
+                'texto': 'makita',
+                'categoria_id': self.categoria.id,
+                'disponibilidade': 'false',
+                'preco_min': '70',
+                'preco_max': '90',
+                'ordenar': 'menor',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        ids = [item['id'] for item in response.json()]
+        self.assertEqual(ids, [segunda.id])
+
+    def test_listar_ferramentas_rejeita_faixa_invalida(self):
+        response = self.client.get(
+            '/api/ferramentas',
+            {'preco_min': '100', 'preco_max': '50'},
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_listar_ferramentas_rejeita_preco_negativo(self):
+        response = self.client.get(
+            '/api/ferramentas',
+            {'preco_min': '-1'},
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_listar_ferramentas_rejeita_categoria_e_ordenacao_invalidas(self):
+        categoria_invalida = self.client.get(
+            '/api/ferramentas',
+            {'categoria_id': '-1'},
+        )
+        ordenacao_invalida = self.client.get(
+            '/api/ferramentas',
+            {'ordenar': 'desconhecida'},
+        )
+
+        self.assertEqual(categoria_invalida.status_code, 400)
+        self.assertEqual(ordenacao_invalida.status_code, 400)
+
 
 class CategoriaAPITest(TestCase):
     def test_listar_categorias_retorna_categorias_ordenaveis_pelo_cliente(self):

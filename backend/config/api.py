@@ -5,7 +5,9 @@ from django.conf import settings
 from django.core import signing
 from django.core.signing import BadSignature, SignatureExpired
 import re
+from decimal import Decimal, InvalidOperation
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from ninja import File, NinjaAPI, Schema, UploadedFile
 from ninja.errors import HttpError
@@ -258,7 +260,72 @@ def criar_categoria(request, payload: CategoriaInput):
 
 @api.get('/ferramentas', response=list[FerramentaOutput], tags=['Ferramentas'])
 def listar_ferramentas(request):
-	return [serializar_ferramenta(request, ferramenta) for ferramenta in Ferramenta.objects.select_related('usuario', 'categoria').prefetch_related('fotos')]
+	ferramentas = Ferramenta.objects.select_related('usuario', 'categoria').prefetch_related('fotos')
+
+	texto = request.GET.get('texto', '').strip()
+	categoria_id = request.GET.get('categoria_id', '').strip()
+	disponibilidade = request.GET.get('disponibilidade', '').strip().lower()
+	preco_min = request.GET.get('preco_min', '').strip()
+	preco_max = request.GET.get('preco_max', '').strip()
+	ordenar = request.GET.get('ordenar', 'padrao').strip()
+	excluir_usuario_id = request.GET.get('excluir_usuario_id', '').strip()
+
+	if texto:
+		ferramentas = ferramentas.filter(
+			Q(nome__icontains=texto)
+			| Q(marca__icontains=texto)
+			| Q(modelo__icontains=texto)
+		)
+
+	if categoria_id:
+		try:
+			categoria_id = int(categoria_id)
+		except ValueError:
+			raise HttpError(400, 'Selecione uma categoria válida.')
+		if categoria_id <= 0 or not Categoria.objects.filter(id=categoria_id).exists():
+			raise HttpError(400, 'Selecione uma categoria válida.')
+		ferramentas = ferramentas.filter(categoria_id=categoria_id)
+
+	if disponibilidade:
+		if disponibilidade not in ('true', 'false'):
+			raise HttpError(400, 'Filtro de disponibilidade inválido.')
+		ferramentas = ferramentas.filter(disponibilidade=(disponibilidade == 'true'))
+
+	def validar_preco(valor, nome):
+		if not valor:
+			return None
+		try:
+			preco = Decimal(valor)
+		except InvalidOperation:
+			raise HttpError(400, f'Informe uma faixa de preço válida para {nome}.')
+		if not preco.is_finite() or preco < 0:
+			raise HttpError(400, f'Informe uma faixa de preço válida para {nome}.')
+		return preco
+
+	preco_minimo = validar_preco(preco_min, 'o mínimo')
+	preco_maximo = validar_preco(preco_max, 'o máximo')
+	if preco_minimo is not None and preco_maximo is not None and preco_minimo > preco_maximo:
+		raise HttpError(400, 'A faixa máxima deve ser maior ou igual à mínima.')
+	if preco_minimo is not None:
+		ferramentas = ferramentas.filter(preco_diaria__gte=preco_minimo)
+	if preco_maximo is not None:
+		ferramentas = ferramentas.filter(preco_diaria__lte=preco_maximo)
+
+	if ordenar not in ('padrao', 'menor', 'maior'):
+		raise HttpError(400, 'Selecione uma ordenação válida.')
+	if ordenar == 'menor':
+		ferramentas = ferramentas.order_by('preco_diaria')
+	elif ordenar == 'maior':
+		ferramentas = ferramentas.order_by('-preco_diaria')
+
+	if excluir_usuario_id:
+		try:
+			excluir_usuario_id = int(excluir_usuario_id)
+		except ValueError:
+			raise HttpError(400, 'Usuário inválido.')
+		ferramentas = ferramentas.exclude(usuario_id=excluir_usuario_id)
+
+	return [serializar_ferramenta(request, ferramenta) for ferramenta in ferramentas]
 
 
 def serializar_ferramenta(request, ferramenta):
