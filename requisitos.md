@@ -38,7 +38,7 @@ Pessoa responsável pela manutenção de dados e moderação, usando o Django Ad
 | RF02 | Validar formato de e-mail, comprimento do nome, telefone, CPF e senha. |
 | RF03 | Impedir cadastro com e-mail ou CPF já registrado. |
 | RF04 | Permitir login por e-mail e senha. |
-| RF05 | Permitir manutenção da sessão local do usuário autenticado. |
+| RF05 | Permitir manutenção da sessão local do usuário autenticado por até 24 horas. |
 | RF06 | Permitir logout e limpeza da sessão local. |
 | RF07 | Permitir consulta e edição de nome e telefone do perfil. |
 | RF08 | Permitir alteração segura da senha. |
@@ -74,6 +74,7 @@ Pessoa responsável pela manutenção de dados e moderação, usando o Django Ad
 | RF38 | Permitir consulta de avaliações recebidas e média da ferramenta ou usuário. |
 | RF39 | Permitir relatório ou histórico básico dos anúncios e aluguéis do usuário. |
 | RF40 | Permitir administração dos dados do domínio por usuário autorizado. |
+| RF41 | Bloquear rotas privadas sem sessão válida e redirecionar ao login após logout ou expiração. |
 
 ## 5. Requisitos não funcionais
 
@@ -157,6 +158,9 @@ Pessoa responsável pela manutenção de dados e moderação, usando o Django Ad
 
 ## 7. Regras de qualidade e entrega
 
+- **Origem:** US51, RF05, RF06, RF07, RF17, RF33 e RN4. **Critério verificável:** sem sessão ou com sessão expirada, abrir `/perfil`, `/meus-anuncios`, `/alugueis` ou qualquer etapa de publicação redireciona para `/login`; logout remove a sessão e uma sessão local expira após 24 horas. **Evidência automatizada:** `tests/session.test.mjs` verifica prazo, expiração e política de proteção das rotas; `npm test` executa os testes.
+- **Limitação registrada:** o painel de aluguéis ainda não possui integração de domínio/API; `/alugueis` existe como rota protegida com estado vazio informativo. A implementação do fluxo de reservas permanece no backlog (US26–US33).
+- **Limitação de segurança:** a proteção implementada é no cliente e não substitui autenticação/autorização no servidor. A API atual não fornece token de sessão; autorização de operações remotas segue necessária antes de produção (RNF21–RNF22).
 - O MVP navegável deve possuir fluxo completo com dados locais.
 - A integração real deve possuir contrato, leitura, escrita, estados de interface, cache e Pull Requests revisados.
 - A entrega final deve demonstrar fluxo principal, build ou prévia executável, documentação e retrospectiva.

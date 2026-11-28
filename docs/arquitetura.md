@@ -11,9 +11,11 @@ src/
 │   ├── auth/             # Login, cadastro e dados do usuário
 │   │   ├── api/          # Implementação HTTP (chama o backend)
 │   │   ├── components/
+│   │   ├── domain/       # Política de acesso às rotas privadas
 │   │   ├── screens/
 │   │   ├── services/     # "Contratos" (repositórios) e regras que usam eles
 │   │   └── types.ts
+│   ├── alugueis/         # Rota protegida do painel de aluguéis
 │   ├── anuncios/         # Fluxo de criar anúncio e "Meus anúncios"
 │   │   ├── components/
 │   │   ├── domain/       # Regras puras (ex.: preço semanal)
@@ -30,7 +32,8 @@ src/
     ├── formatacao.ts     # formatarMoeda
     ├── http.ts           # request() comum e endereço da API
     ├── navigation.ts
-    └── session.ts
+    ├── session.ts
+    └── sessionPolicy.ts  # Validade local da sessão
 ```
 
 ## Regras de dependência
@@ -39,10 +42,11 @@ src/
 2. **`domain/` e `services/` não importam React, Expo nem nenhuma biblioteca.** Eles também não importam `api/`, `screens/`, `components/`, `shared/http`, `shared/session` nem `shared/navigation`, porque esses usam `react-native` por dentro. Assim dá para testar com `node --test` sem abrir o app.
 3. **`shared/` não importa nada de `features/`.** O `shared` é a base e as features usam ele, nunca o contrário.
 4. **Não pode ter dependência circular entre features.** Hoje as dependências são estas:
-   - `anuncios` usa `ferramentas`, porque o anúncio cria uma ferramenta.
+   - `anuncios` usa `ferramentas`, porque o anúncio cria uma ferramenta, e `auth`, para usar a sessão nas telas privadas.
    - `ferramentas` usa `auth`, porque a Home tem a aba de perfil.
    - `auth` não usa nenhuma outra feature.
 5. **Os imports usam o alias `@/`**, que aponta para `src/`. A única exceção está explicada na tabela de decisões abaixo.
+6. **O layout raiz protege rotas privadas.** Perfil, anúncios próprios, aluguéis e etapas de publicação exigem sessão local não expirada; a validade local atual é de 24 horas.
 
 Essas regras são conferidas automaticamente pelo arquivo `tests/arquitetura.test.mjs`. Se alguém quebrar uma regra, o `npm test` falha e mostra qual arquivo está errado.
 
