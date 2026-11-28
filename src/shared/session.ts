@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isSessionExpired } from './sessionPolicy';
 
 const SESSION_KEY = 'toolrent:user-session';
 
@@ -6,6 +7,7 @@ export type UserSession = {
   usuarioId: string;
   email?: string;
   nome?: string;
+  expiresAt: number;
 };
 
 function isUserSession(value: unknown): value is UserSession {
@@ -18,7 +20,9 @@ function isUserSession(value: unknown): value is UserSession {
   return typeof session.usuarioId === 'string'
     && session.usuarioId.trim().length > 0
     && (session.email === undefined || typeof session.email === 'string')
-    && (session.nome === undefined || typeof session.nome === 'string');
+    && (session.nome === undefined || typeof session.nome === 'string')
+    && typeof session.expiresAt === 'number'
+    && Number.isFinite(session.expiresAt);
 }
 
 export async function saveSession(session: UserSession) {
@@ -42,6 +46,11 @@ export async function getSession(): Promise<UserSession | null> {
   }
 
   if (!isUserSession(parsedValue)) {
+    await AsyncStorage.removeItem(SESSION_KEY);
+    return null;
+  }
+
+  if (isSessionExpired(parsedValue.expiresAt)) {
     await AsyncStorage.removeItem(SESSION_KEY);
     return null;
   }
