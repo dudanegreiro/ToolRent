@@ -38,6 +38,10 @@ ALLOWED_HOSTS = [
     '192.168.10.126',
 ]
 
+allowed_hosts_env = os.getenv('ALLOWED_HOSTS', '')
+if allowed_hosts_env:
+    ALLOWED_HOSTS += [host.strip() for host in allowed_hosts_env.split(',') if host.strip()]
+
 
 # Application definition
 
@@ -64,6 +68,22 @@ MIDDLEWARE = [
 ]
 
 CORS_ALLOW_ALL_ORIGINS = DEBUG
+CORS_ALLOWED_ORIGINS = [
+    'http://localhost:8081',
+    'http://127.0.0.1:8081',
+    'http://localhost:19006',
+    'http://127.0.0.1:19006',
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+]
+
+cors_origins_env = os.getenv('CORS_ALLOWED_ORIGINS', '')
+if cors_origins_env:
+    CORS_ALLOWED_ORIGINS += [
+        origin.strip()
+        for origin in cors_origins_env.split(',')
+        if origin.strip()
+    ]
 
 ROOT_URLCONF = 'config.urls'
 

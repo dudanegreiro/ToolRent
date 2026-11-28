@@ -1,6 +1,10 @@
 from datetime import date
 
 from django.contrib.auth.hashers import check_password, make_password
+from django.conf import settings
+from django.core import signing
+from django.core.signing import BadSignature, SignatureExpired
+import re
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from ninja import File, NinjaAPI, Schema, UploadedFile
@@ -37,6 +41,15 @@ class UsuarioUpdateInput(Schema):
 class LoginInput(Schema):
 	email: str
 	senha: str
+
+
+class RecuperacaoSenhaInput(Schema):
+	email: str
+
+
+class RedefinirSenhaInput(Schema):
+	token: str
+	nova_senha: str
 
 
 class CategoriaInput(Schema):
@@ -142,7 +155,10 @@ def atualizar_usuario(request, usuario_id: int, payload: UsuarioUpdateInput):
 		usuario.telefone = telefone
 
 	if payload.senha is not None and payload.senha.strip():
-		usuario.senha = make_password(payload.senha.strip())
+		nova_senha = payload.senha.strip()
+		if len(nova_senha) < 8:
+			raise HttpError(400, 'Use pelo menos 8 caracteres para a nova senha.')
+		usuario.senha = make_password(nova_senha)
 
 	usuario.save()
 	return usuario
@@ -150,10 +166,15 @@ def atualizar_usuario(request, usuario_id: int, payload: UsuarioUpdateInput):
 
 @api.post('/usuarios', response=UsuarioOutput, tags=['Usuários'])
 def criar_usuario(request, payload: UsuarioInput):
+	email = payload.email.strip().lower()
+	if not re.match(r'^[^\s@]+@[^\s@]+\.[^\s@]+$', email):
+		raise HttpError(400, 'Informe um e-mail válido, por exemplo: nome@email.com.')
+	if len(payload.senha.strip()) < 8:
+		raise HttpError(400, 'Use pelo menos 8 caracteres para a senha.')
 	try:
 		return Usuario.objects.create(
 			nome=payload.nome,
-			email=payload.email,
+			email=email,
 			cpf=payload.cpf,
 			senha=make_password(payload.senha),
 			telefone=payload.telefone,
@@ -169,12 +190,60 @@ def criar_usuario(request, payload: UsuarioInput):
 
 @api.post('/login', response=UsuarioOutput, tags=['Autenticação'])
 def login(request, payload: LoginInput):
-	usuario = Usuario.objects.filter(email=payload.email).first()
+	usuario = Usuario.objects.filter(email=payload.email.strip().lower()).first()
 
 	if usuario is None or not check_password(payload.senha, usuario.senha):
 		raise HttpError(401, 'E-mail ou senha inválidos.')
 
 	return usuario
+
+
+@api.post('/recuperar-senha', tags=['Autenticação'])
+def solicitar_recuperacao_senha(request, payload: RecuperacaoSenhaInput):
+	email = payload.email.strip().lower()
+	if not re.match(r'^[^\s@]+@[^\s@]+\.[^\s@]+$', email):
+		raise HttpError(400, 'Informe um e-mail válido, por exemplo: nome@email.com.')
+
+	usuario = Usuario.objects.filter(email=email).first()
+	if usuario is not None:
+		reset_token = signing.dumps(
+			{'usuario_id': usuario.id, 'email': usuario.email},
+			salt='toolrent.recuperacao-senha',
+		)
+
+	resposta = {'message': 'Se o e-mail estiver cadastrado, enviaremos as orientações de recuperação.'}
+	if usuario is not None and settings.DEBUG:
+		resposta['reset_token'] = reset_token
+	return resposta
+
+
+@api.post('/redefinir-senha', tags=['Autenticação'])
+def redefinir_senha(request, payload: RedefinirSenhaInput):
+	nova_senha = payload.nova_senha.strip()
+	if len(nova_senha) < 8:
+		raise HttpError(400, 'Use pelo menos 8 caracteres para a nova senha.')
+
+	try:
+		dados = signing.loads(
+			payload.token,
+			salt='toolrent.recuperacao-senha',
+			max_age=3600,
+		)
+	except SignatureExpired:
+		raise HttpError(400, 'O link de recuperação expirou. Solicite uma nova redefinição.')
+	except BadSignature:
+		raise HttpError(400, 'O link de recuperação é inválido.')
+
+	usuario = Usuario.objects.filter(
+		id=dados.get('usuario_id'),
+		email=dados.get('email'),
+	).first()
+	if usuario is None:
+		raise HttpError(400, 'Não foi possível redefinir a senha.')
+
+	usuario.senha = make_password(nova_senha)
+	usuario.save(update_fields=['senha'])
+	return {'message': 'Senha redefinida com sucesso. Faça login com a nova senha.'}
 
 
 @api.get('/categorias', response=list[CategoriaOutput], tags=['Categorias'])

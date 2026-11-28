@@ -30,4 +30,18 @@ export const authHttp: AuthRepository = {
             body: JSON.stringify(dados),
         });
     },
+
+    solicitarRedefinicao(dados) {
+        return request<{ message: string }>('/recuperar-senha', {
+            method: 'POST',
+            body: JSON.stringify(dados),
+        });
+    },
+
+    redefinirSenha(dados) {
+        return request<{ message: string }>('/redefinir-senha', {
+            method: 'POST',
+            body: JSON.stringify(dados),
+        });
+    },
 };

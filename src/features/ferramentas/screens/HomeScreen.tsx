@@ -1,5 +1,6 @@
 import { BottomNavBar, NavigationItem } from '@/shared/components';
 import { authHttp } from '@/features/auth/api/authHttp';
+import { getPasswordGuidance } from '@/features/auth/domain/passwordValidation';
 import { categoriaHttp } from '@/features/ferramentas/api/categoriaHttp';
 import { ferramentaHttp } from '@/features/ferramentas/api/ferramentaHttp';
 import type { Categoria, Ferramenta } from '@/features/ferramentas/types';
@@ -227,6 +228,14 @@ export default function Home() {
         if (telefone.length < 10) {
             Alert.alert('Telefone inválido', 'Informe um telefone com DDD e número válidos.');
             return;
+        }
+
+        if (profilePassword.trim()) {
+            const passwordGuidance = getPasswordGuidance(profilePassword);
+            if (passwordGuidance) {
+                Alert.alert('Nova senha', passwordGuidance);
+                return;
+            }
         }
 
         setProfileLoading(true);
