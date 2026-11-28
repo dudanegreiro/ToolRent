@@ -161,4 +161,3 @@ Pessoa responsável pela manutenção de dados e moderação, usando o Django Ad
 - A integração real deve possuir contrato, leitura, escrita, estados de interface, cache e Pull Requests revisados.
 - A entrega final deve demonstrar fluxo principal, build ou prévia executável, documentação e retrospectiva.
 - Todo defeito prioritário deve ter evidência executável antes do encerramento.
-

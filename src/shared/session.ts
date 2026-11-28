@@ -1,0 +1,54 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const SESSION_KEY = 'toolrent:user-session';
+
+export type UserSession = {
+  usuarioId: string;
+  email?: string;
+  nome?: string;
+};
+
+function isUserSession(value: unknown): value is UserSession {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const session = value as Record<string, unknown>;
+
+  return typeof session.usuarioId === 'string'
+    && session.usuarioId.trim().length > 0
+    && (session.email === undefined || typeof session.email === 'string')
+    && (session.nome === undefined || typeof session.nome === 'string');
+}
+
+export async function saveSession(session: UserSession) {
+  await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(session));
+}
+
+export async function getSession(): Promise<UserSession | null> {
+  const rawValue = await AsyncStorage.getItem(SESSION_KEY);
+
+  if (rawValue === null) {
+    return null;
+  }
+
+  let parsedValue: unknown;
+
+  try {
+    parsedValue = JSON.parse(rawValue);
+  } catch {
+    await AsyncStorage.removeItem(SESSION_KEY);
+    return null;
+  }
+
+  if (!isUserSession(parsedValue)) {
+    await AsyncStorage.removeItem(SESSION_KEY);
+    return null;
+  }
+
+  return parsedValue;
+}
+
+export async function clearSession() {
+  await AsyncStorage.removeItem(SESSION_KEY);
+}

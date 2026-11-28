@@ -173,4 +173,3 @@ Como equipe, queremos uma prévia demonstrável e um registro de entrega.
 
 ### US50 — Conduzir retrospectiva
 Como equipe, queremos evidências do que funcionou e melhorias futuras.
-
