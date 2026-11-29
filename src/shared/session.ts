@@ -5,6 +5,7 @@ const SESSION_KEY = 'toolrent:user-session';
 
 export type UserSession = {
   usuarioId: string;
+  token: string;
   email?: string;
   nome?: string;
   expiresAt: number;
@@ -19,6 +20,8 @@ function isUserSession(value: unknown): value is UserSession {
 
   return typeof session.usuarioId === 'string'
     && session.usuarioId.trim().length > 0
+    && typeof session.token === 'string'
+    && session.token.trim().length > 0
     && (session.email === undefined || typeof session.email === 'string')
     && (session.nome === undefined || typeof session.nome === 'string')
     && typeof session.expiresAt === 'number'

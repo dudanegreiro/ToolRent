@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { getSession } from './session';
 
 // Endereco da API. No emulador Android, o localhost do computador e o 10.0.2.2
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? (
@@ -10,6 +11,7 @@ export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? (
 // Funcao comum para chamar a API. Todas as features usam ela.
 // Se der erro, lanca um Error com a mensagem que veio do backend.
 export async function request<T>(path: string, options: RequestInit): Promise<T> {
+    const session = await getSession();
     let response: Response;
 
     try {
@@ -17,6 +19,7 @@ export async function request<T>(path: string, options: RequestInit): Promise<T>
             ...options,
             headers: {
                 'Content-Type': 'application/json',
+                ...(session ? { Authorization: `Bearer ${session.token}` } : {}),
                 ...options.headers,
             },
         });

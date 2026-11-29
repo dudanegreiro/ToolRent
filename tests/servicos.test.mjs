@@ -11,8 +11,20 @@ import { adicionarBlobFotoValidado } from '../src/features/ferramentas/domain/fo
 function criarFerramentasFalsas() {
     return {
         criadas: [],
+        chamadasListaPublica: 0,
+        chamadasListaPropria: 0,
 
         async listar() {
+            this.chamadasListaPublica += 1;
+            return [
+                { id: 1, nome: 'Furadeira', usuario_id: 1 },
+                { id: 2, nome: 'Serra', usuario_id: 2 },
+                { id: 3, nome: 'Martelo', usuario_id: 1 },
+            ];
+        },
+
+        async listarDoUsuario() {
+            this.chamadasListaPropria += 1;
             return [
                 { id: 1, nome: 'Furadeira', usuario_id: 1 },
                 { id: 2, nome: 'Serra', usuario_id: 2 },
@@ -179,12 +191,14 @@ test('blob de imagem valido e adicionado ao envio', () => {
     assert.equal([...formData.entries()].length, 1);
 });
 
-test('listarMeusAnuncios devolve so as ferramentas do usuario', async () => {
+test('listarMeusAnuncios usa a consulta autenticada e descarta itens de outros usuarios', async () => {
     const ferramentas = criarFerramentasFalsas();
 
     const minhas = await listarMeusAnuncios(ferramentas, '1');
 
     assert.deepEqual(minhas.map((ferramenta) => ferramenta.nome), ['Furadeira', 'Martelo']);
+    assert.equal(ferramentas.chamadasListaPublica, 0);
+    assert.equal(ferramentas.chamadasListaPropria, 1);
 });
 
 test('listarMeusAnuncios devolve lista vazia se o usuario nao tem anuncios', async () => {

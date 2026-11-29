@@ -9,6 +9,10 @@ export type Usuario = {
     data_cadastro: string;
 };
 
+export type LoginResponse = Usuario & {
+    token: string;
+};
+
 export type CadastroPayload = {
     nome: string;
     email: string;

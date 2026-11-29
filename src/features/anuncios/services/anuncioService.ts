@@ -43,6 +43,6 @@ export async function listarMeusAnuncios(
     ferramentas: FerramentaRepository,
     usuarioId: string,
 ): Promise<Ferramenta[]> {
-    const todas = await ferramentas.listar();
-    return todas.filter((ferramenta) => String(ferramenta.usuario_id) === String(usuarioId));
+    const minhas = await ferramentas.listarDoUsuario();
+    return minhas.filter((ferramenta) => String(ferramenta.usuario_id) === String(usuarioId));
 }

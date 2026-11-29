@@ -40,6 +40,7 @@ type ToolDetailParams = {
     categoria_nome?: string;
     usuario_id?: string;
     fotos?: string;
+    editar?: string;
 };
 
 type FormValues = {
@@ -579,6 +580,12 @@ export default function FerramentaDetalhes() {
     useEffect(() => {
         setSelectedImageIndex(0);
     }, [detailParams.fotos]);
+
+    useEffect(() => {
+        if (params.editar === 'true' && isOwner) {
+            setIsEditing(true);
+        }
+    }, [isOwner, params.editar]);
 
     const price = Number(detailParams.preco_diaria ?? 0);
     const period = Number(detailParams.periodo_minimo ?? 1);

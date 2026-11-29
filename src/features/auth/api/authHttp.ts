@@ -1,5 +1,5 @@
 import type { AuthRepository } from '@/features/auth/services/authRepository';
-import type { Usuario } from '@/features/auth/types';
+import type { LoginResponse, Usuario } from '@/features/auth/types';
 import { request } from '@/shared/http';
 
 // Implementacao do AuthRepository chamando o backend Django
@@ -12,7 +12,7 @@ export const authHttp: AuthRepository = {
     },
 
     login(dados) {
-        return request<Usuario>('/login', {
+        return request<LoginResponse>('/login', {
             method: 'POST',
             body: JSON.stringify(dados),
         });
