@@ -4,7 +4,7 @@ from django.contrib.auth.hashers import make_password
 from django.core import signing
 from django.test import TestCase
 
-from toolrent.models import Aluguel, Categoria, Ferramenta, Usuario
+from toolrent.models import Aluguel, Categoria, Ferramenta, Negociacao, Usuario
 
 
 class FerramentaUpdateAPITest(TestCase):
@@ -452,6 +452,177 @@ class FerramentaUpdateAPITest(TestCase):
             self.usuario.id in (rental['locatario_id'], rental['locador_id'])
             for rental in rentals
         ))
+
+    def criar_aluguel_com_conversa(self):
+        aluguel = Aluguel.objects.create(
+            ferramenta=self.ferramenta_de_outro,
+            locatario=self.usuario,
+            data_inicio=date.today() + timedelta(days=3),
+            data_fim=date.today() + timedelta(days=5),
+            valor_total=100,
+        )
+        return aluguel
+
+    def test_conversa_exige_sessao_e_so_pode_ser_aberta_por_participante(self):
+        aluguel = self.criar_aluguel_com_conversa()
+        terceiro = Usuario.objects.create(
+            nome='Terceiro',
+            email='terceiro@email.com',
+            cpf='111.222.333-44',
+            senha=make_password('terceira-senha-123'),
+            telefone='11977777777',
+            data_cadastro='2024-01-01',
+        )
+
+        sem_sessao = self.client.get(f'/api/alugueis/{aluguel.id}/conversa')
+        envio_sem_sessao = self.client.post(
+            f'/api/alugueis/{aluguel.id}/conversa',
+            data={'tipo': 'MENSAGEM', 'mensagem': 'Sem sessão'},
+            content_type='application/json',
+        )
+        sem_permissao = self.client.get(
+            f'/api/alugueis/{aluguel.id}/conversa',
+            **self.authorization_for(terceiro),
+        )
+
+        self.assertEqual(sem_sessao.status_code, 401)
+        self.assertEqual(envio_sem_sessao.status_code, 401)
+        self.assertEqual(sem_permissao.status_code, 404)
+
+    def test_conversa_lista_mensagens_e_propostas_em_ordem_cronologica(self):
+        aluguel = self.criar_aluguel_com_conversa()
+        mais_antiga = Negociacao.objects.create(
+            aluguel=aluguel,
+            usuario=self.usuario,
+            destinatario=self.outro_usuario,
+            mensagem='Olá',
+        )
+        proposta = Negociacao.objects.create(
+            aluguel=aluguel,
+            usuario=self.outro_usuario,
+            destinatario=self.usuario,
+            mensagem='Consigo ajustar',
+            tipo='PROPOSTA',
+            valor_proposto=90,
+        )
+        mais_recente = Negociacao.objects.create(
+            aluguel=aluguel,
+            usuario=self.usuario,
+            destinatario=self.outro_usuario,
+            mensagem='Obrigado',
+        )
+
+        response = self.client.get(
+            f'/api/alugueis/{aluguel.id}/conversa',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        mensagens = response.json()
+        self.assertEqual(
+            [mensagem['id'] for mensagem in mensagens],
+            [mais_antiga.id, proposta.id, mais_recente.id],
+        )
+        self.assertEqual(mensagens[1]['tipo'], 'PROPOSTA')
+        self.assertEqual(mensagens[1]['valor_proposto'], 90)
+        self.assertEqual(mensagens[0]['destinatario_id'], self.outro_usuario.id)
+
+    def test_enviar_mensagem_vincula_aluguel_e_destinatario_participante(self):
+        aluguel = self.criar_aluguel_com_conversa()
+
+        response = self.client.post(
+            f'/api/alugueis/{aluguel.id}/conversa',
+            data={'tipo': 'MENSAGEM', 'mensagem': '  Vamos combinar a entrega?  '},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body['aluguel_id'], aluguel.id)
+        self.assertEqual(body['usuario_id'], self.usuario.id)
+        self.assertEqual(body['destinatario_id'], self.outro_usuario.id)
+        self.assertEqual(body['mensagem'], 'Vamos combinar a entrega?')
+
+    def test_enviar_proposta_valida_com_valor_no_maximo_com_duas_casas(self):
+        aluguel = self.criar_aluguel_com_conversa()
+
+        invalida = self.client.post(
+            f'/api/alugueis/{aluguel.id}/conversa',
+            data={'tipo': 'PROPOSTA', 'valor_proposto': 12.345},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+        valida = self.client.post(
+            f'/api/alugueis/{aluguel.id}/conversa',
+            data={'tipo': 'PROPOSTA', 'mensagem': 'Valor negociado', 'valor_proposto': 87.50},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(invalida.status_code, 400)
+        self.assertEqual(valida.status_code, 200)
+        self.assertEqual(valida.json()['tipo'], 'PROPOSTA')
+        self.assertEqual(valida.json()['valor_proposto'], 87.5)
+
+    def test_envio_identico_e_rejeitado_mas_acao_explicita_reenvia_original(self):
+        aluguel = self.criar_aluguel_com_conversa()
+        primeiro = self.client.post(
+            f'/api/alugueis/{aluguel.id}/conversa',
+            data={'tipo': 'MENSAGEM', 'mensagem': 'Confirmo o horário.'},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+        duplicado = self.client.post(
+            f'/api/alugueis/{aluguel.id}/conversa',
+            data={'tipo': 'MENSAGEM', 'mensagem': 'Confirmo o horário.'},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+        reenviado = self.client.post(
+            f'/api/alugueis/{aluguel.id}/conversa',
+            data={'reenviar_id': primeiro.json()['id']},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(primeiro.status_code, 200)
+        self.assertEqual(duplicado.status_code, 409)
+        self.assertEqual(reenviado.status_code, 200)
+        self.assertEqual(reenviado.json()['mensagem'], primeiro.json()['mensagem'])
+        self.assertEqual(Negociacao.objects.filter(aluguel=aluguel).count(), 2)
+
+    def test_reenvio_nao_pode_reutilizar_envio_de_outra_pessoa_ou_aluguel(self):
+        aluguel = self.criar_aluguel_com_conversa()
+        outro_aluguel = Aluguel.objects.create(
+            ferramenta=self.ferramenta,
+            locatario=self.outro_usuario,
+            data_inicio=date.today() + timedelta(days=6),
+            data_fim=date.today() + timedelta(days=8),
+            valor_total=100,
+        )
+        mensagem = Negociacao.objects.create(
+            aluguel=aluguel,
+            usuario=self.outro_usuario,
+            destinatario=self.usuario,
+            mensagem='Mensagem do locador',
+        )
+
+        resposta_outro_usuario = self.client.post(
+            f'/api/alugueis/{aluguel.id}/conversa',
+            data={'reenviar_id': mensagem.id},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+        resposta_outro_aluguel = self.client.post(
+            f'/api/alugueis/{outro_aluguel.id}/conversa',
+            data={'reenviar_id': mensagem.id},
+            content_type='application/json',
+            **self.authorization_for(self.outro_usuario),
+        )
+
+        self.assertEqual(resposta_outro_usuario.status_code, 404)
+        self.assertEqual(resposta_outro_aluguel.status_code, 404)
 
 
 class CategoriaAPITest(TestCase):

@@ -10,6 +10,11 @@ import {
     listarMeusAlugueis,
     solicitarAluguel,
 } from '../src/features/alugueis/services/aluguelService.ts';
+import {
+    enviarNegociacao,
+    listarConversa,
+    reenviarNegociacao,
+} from '../src/features/alugueis/services/conversaService.ts';
 import { adicionarBlobFotoValidado } from '../src/features/ferramentas/domain/fotoBlob.ts';
 
 // Repositorio falso de ferramentas: guarda o que foi criado numa lista
@@ -244,6 +249,95 @@ test('solicitarAluguel bloqueia datas invalidas e periodo minimo antes da requis
     );
 
     assert.equal(chamadas, 0);
+});
+
+test('listarConversa mantém mensagens e propostas em ordem cronológica estável', async () => {
+    const historico = [
+        { id: 2, data: '2026-03-01T10:00:00Z' },
+        { id: 1, data: '2026-03-01T10:00:00Z' },
+        { id: 3, data: '2026-03-02T10:00:00Z' },
+    ];
+    const ordenado = await listarConversa({
+        async listar() {
+            return historico;
+        },
+    }, 7);
+
+    assert.deepEqual(ordenado.map((item) => item.id), [1, 2, 3]);
+    assert.deepEqual(historico.map((item) => item.id), [2, 1, 3]);
+});
+
+test('enviarNegociacao valida conteúdo e bloqueia envio duplicado antes do repositório', async () => {
+    const chamadas = [];
+    const repositorio = {
+        async enviar(aluguelId, payload) {
+            chamadas.push({ aluguelId, payload });
+            return { id: chamadas.length + 2 };
+        },
+    };
+    const mensagemExistente = {
+        id: 2,
+        usuario_id: 8,
+        tipo: 'MENSAGEM',
+        mensagem: 'Olá',
+        valor_proposto: null,
+    };
+
+    await assert.rejects(
+        enviarNegociacao(repositorio, 7, 8, {
+            tipo: 'MENSAGEM',
+            mensagem: ' Olá ',
+        }, [mensagemExistente]),
+        { message: 'Este envio já existe. Use a ação explícita “Reenviar” no registro original.' },
+    );
+    await assert.rejects(
+        enviarNegociacao(repositorio, 7, 8, {
+            tipo: 'PROPOSTA',
+            mensagem: '',
+            valor_proposto: 10.001,
+        }, []),
+        { message: 'Informe uma proposta positiva com no máximo duas casas decimais.' },
+    );
+    await assert.rejects(
+        enviarNegociacao(repositorio, 7, 8, {
+            tipo: 'MENSAGEM',
+            mensagem: '   ',
+        }, []),
+        { message: 'Escreva uma mensagem antes de enviar.' },
+    );
+
+    assert.deepEqual(chamadas, []);
+    await enviarNegociacao(repositorio, 7, 8, {
+        tipo: 'PROPOSTA',
+        mensagem: '',
+        valor_proposto: 1.15,
+    }, []);
+    assert.equal(chamadas[0].payload.valor_proposto, 1.15);
+});
+
+test('reenviarNegociacao exige ação sobre registro próprio e encaminha sua referência', async () => {
+    const chamadas = [];
+    const historico = [{
+        id: 2,
+        usuario_id: 8,
+        tipo: 'MENSAGEM',
+        mensagem: 'Olá',
+        valor_proposto: null,
+    }];
+    const repositorio = {
+        async reenviar(aluguelId, negociacaoId) {
+            chamadas.push({ aluguelId, negociacaoId });
+            return { id: 3 };
+        },
+    };
+
+    await assert.rejects(
+        reenviarNegociacao(repositorio, 7, 2, 9, historico),
+        { message: 'Só é possível reenviar um registro seu desta conversa.' },
+    );
+    await reenviarNegociacao(repositorio, 7, 2, 8, historico);
+
+    assert.deepEqual(chamadas, [{ aluguelId: 7, negociacaoId: 2 }]);
 });
 
 test('solicitarAluguel normaliza datas antes de chamar o repositorio', async () => {

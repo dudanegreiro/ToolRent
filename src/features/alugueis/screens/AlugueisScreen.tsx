@@ -232,6 +232,21 @@ export default function AlugueisScreen() {
                                 {formatarData(aluguel.data_inicio)} – {formatarData(aluguel.data_fim)}
                             </Text>
                             <Text style={styles.price}>{formatarMoeda(aluguel.valor_total)}</Text>
+                            <TouchableOpacity
+                                style={styles.conversationButton}
+                                onPress={() => router.push({
+                                    pathname: '/aluguel-conversa',
+                                    params: {
+                                        id: String(aluguel.id),
+                                        ferramenta_nome: aluguel.ferramenta_nome,
+                                    },
+                                })}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Abrir conversa do aluguel de ${aluguel.ferramenta_nome}`}
+                            >
+                                <MaterialCommunityIcons name="message-outline" size={18} color="#FFFFFF" />
+                                <Text style={styles.conversationButtonText}>Mensagens e propostas</Text>
+                            </TouchableOpacity>
                         </View>
                     ))
                 )}
@@ -395,5 +410,21 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: '700',
         marginTop: 8,
+    },
+    conversationButton: {
+        alignItems: 'center',
+        alignSelf: 'flex-start',
+        backgroundColor: '#1F3D4A',
+        borderRadius: 10,
+        flexDirection: 'row',
+        gap: 8,
+        justifyContent: 'center',
+        marginTop: 14,
+        minHeight: 44,
+        paddingHorizontal: 14,
+    },
+    conversationButtonText: {
+        color: '#FFFFFF',
+        fontWeight: '700',
     },
 });

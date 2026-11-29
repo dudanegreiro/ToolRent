@@ -15,7 +15,11 @@ src/
 │   │   ├── screens/     # Inclui a tela de edição do perfil
 │   │   ├── services/    # Contratos e regras que usam os repositórios
 │   │   └── types.ts
-│   ├── alugueis/         # Rota protegida do painel de aluguéis
+│   ├── alugueis/         # Reservas e conversa vinculada ao aluguel
+│   │   ├── api/          # Repositórios HTTP de aluguéis e conversas
+│   │   ├── domain/       # Regras puras de datas e períodos
+│   │   ├── screens/      # Painel, solicitação e conversa
+│   │   └── services/     # Regras de reserva, mensagens e propostas
 │   ├── anuncios/         # Fluxo de criar anúncio e "Meus anúncios"
 │   │   ├── components/
 │   │   ├── domain/       # Regras puras (ex.: preço semanal)
@@ -46,7 +50,7 @@ src/
    - `ferramentas` usa `auth` para consultar a sessão; a edição do perfil pertence a `auth`.
    - `auth` não usa nenhuma outra feature.
 5. **Os imports usam o alias `@/`**, que aponta para `src/`. A única exceção está explicada na tabela de decisões abaixo.
-6. **A sessão protege rotas e operações de ferramentas próprias.** O layout raiz exige sessão local não expirada para perfil, anúncios próprios, aluguéis e etapas de publicação. O login recebe um token assinado de 24 horas, enviado pelo `shared/http.ts`; a API usa a identidade do token para listar, criar, editar e excluir ferramentas próprias.
+6. **A sessão protege rotas e operações privadas.** O layout raiz exige sessão local não expirada para perfil, anúncios, aluguéis, conversa do aluguel e etapas de publicação. O login recebe um token assinado de 24 horas, enviado pelo `shared/http.ts`; a API usa a identidade do token para listar, criar, editar e excluir ferramentas próprias, e autoriza a conversa apenas aos participantes do aluguel.
 
 Essas regras são conferidas automaticamente pelo arquivo `tests/arquitetura.test.mjs`. Se alguém quebrar uma regra, o `npm test` falha e mostra qual arquivo está errado.
 

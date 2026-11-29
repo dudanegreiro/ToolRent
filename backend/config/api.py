@@ -13,7 +13,7 @@ from ninja import File, NinjaAPI, Schema, UploadedFile
 from ninja.security import HttpBearer
 from ninja.errors import HttpError
 
-from toolrent.models import Aluguel, Categoria, Ferramenta, Foto, Localizacao, Usuario
+from toolrent.models import Aluguel, Categoria, Ferramenta, Foto, Localizacao, Negociacao, Usuario
 
 api = NinjaAPI()
 SESSION_TOKEN_MAX_AGE = 24 * 60 * 60
@@ -183,6 +183,26 @@ class AluguelResumoOutput(Schema):
 	valor_total: float
 	locatario_id: int
 	locador_id: int
+
+
+class NegociacaoInput(Schema):
+	mensagem: str = ''
+	tipo: str = 'MENSAGEM'
+	valor_proposto: float | None = None
+	reenviar_id: int | None = None
+
+
+class NegociacaoOutput(Schema):
+	id: int
+	aluguel_id: int
+	data: str
+	mensagem: str
+	tipo: str
+	valor_proposto: float | None = None
+	usuario_id: int
+	usuario_nome: str
+	destinatario_id: int
+	destinatario_nome: str
 
 
 @api.get('/usuarios', response=list[UsuarioOutput], tags=['Usuários'])
@@ -636,6 +656,143 @@ def listar_meus_alugueis(request):
 		}
 		for aluguel in alugueis
 	]
+
+
+def serializar_negociacao(negociacao):
+	return {
+		'id': negociacao.id,
+		'aluguel_id': negociacao.aluguel_id,
+		'data': negociacao.data.isoformat(),
+		'mensagem': negociacao.mensagem,
+		'tipo': negociacao.tipo,
+		'valor_proposto': (
+			float(negociacao.valor_proposto)
+			if negociacao.valor_proposto is not None
+			else None
+		),
+		'usuario_id': negociacao.usuario_id,
+		'usuario_nome': negociacao.usuario.nome,
+		'destinatario_id': negociacao.destinatario_id,
+		'destinatario_nome': negociacao.destinatario.nome,
+	}
+
+
+@api.get(
+	'/alugueis/{aluguel_id}/conversa',
+	response=list[NegociacaoOutput],
+	auth=usuario_bearer,
+	tags=['Negociações'],
+)
+def listar_conversa_aluguel(request, aluguel_id: int):
+	aluguel = get_object_or_404(
+		Aluguel.objects.filter(
+			Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
+		),
+		id=aluguel_id,
+	)
+	negociacoes = Negociacao.objects.filter(
+		aluguel=aluguel,
+	).select_related(
+		'usuario',
+		'destinatario',
+	).order_by(
+		'data',
+		'id',
+	)
+	return [serializar_negociacao(negociacao) for negociacao in negociacoes]
+
+
+@api.post(
+	'/alugueis/{aluguel_id}/conversa',
+	response=NegociacaoOutput,
+	auth=usuario_bearer,
+	tags=['Negociações'],
+)
+def enviar_negociacao(request, aluguel_id: int, payload: NegociacaoInput):
+	with transaction.atomic():
+		aluguel = get_object_or_404(
+			Aluguel.objects.select_for_update().select_related(
+				'ferramenta',
+				'locatario',
+				'ferramenta__usuario',
+			).filter(
+				Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
+			),
+			id=aluguel_id,
+		)
+		locador = aluguel.ferramenta.usuario
+		destinatario = (
+			aluguel.locatario
+			if request.auth.id == locador.id
+			else locador
+		)
+
+		if payload.reenviar_id is not None:
+			original = get_object_or_404(
+				Negociacao.objects.select_related('usuario', 'destinatario'),
+				id=payload.reenviar_id,
+				aluguel=aluguel,
+				usuario=request.auth,
+			)
+			negociacao = Negociacao.objects.create(
+				aluguel=aluguel,
+				usuario=request.auth,
+				destinatario=destinatario,
+				mensagem=original.mensagem,
+				tipo=original.tipo,
+				valor_proposto=original.valor_proposto,
+			)
+		else:
+			tipo = payload.tipo.strip().upper()
+			mensagem = payload.mensagem.strip()
+			if tipo not in ('MENSAGEM', 'PROPOSTA'):
+				raise HttpError(400, 'Selecione uma mensagem ou proposta válida.')
+			if len(mensagem) > 500:
+				raise HttpError(400, 'A mensagem deve ter no máximo 500 caracteres.')
+			if tipo == 'MENSAGEM' and not mensagem:
+				raise HttpError(400, 'Escreva uma mensagem antes de enviar.')
+
+			valor_proposto = None
+			if tipo == 'PROPOSTA':
+				try:
+					valor_proposto = Decimal(str(payload.valor_proposto))
+				except (InvalidOperation, TypeError):
+					raise HttpError(400, 'Informe um valor válido para a proposta.')
+				if (
+					not valor_proposto.is_finite()
+					or valor_proposto <= 0
+					or valor_proposto > Decimal('99999999.99')
+				):
+					raise HttpError(400, 'O valor da proposta deve ser maior que zero.')
+				if valor_proposto.quantize(Decimal('0.01')) != valor_proposto:
+					raise HttpError(400, 'A proposta deve ter no máximo duas casas decimais.')
+
+			if Negociacao.objects.filter(
+				aluguel=aluguel,
+				usuario=request.auth,
+				tipo=tipo,
+				mensagem=mensagem,
+				valor_proposto=valor_proposto,
+			).exists():
+				raise HttpError(
+					409,
+					'Este envio já existe nesta conversa. Use a ação explícita de reenviar.',
+				)
+
+			negociacao = Negociacao.objects.create(
+				aluguel=aluguel,
+				usuario=request.auth,
+				destinatario=destinatario,
+				mensagem=mensagem,
+				tipo=tipo,
+				valor_proposto=valor_proposto,
+			)
+
+		negociacao = Negociacao.objects.select_related(
+			'usuario',
+			'destinatario',
+		).get(id=negociacao.id)
+	return serializar_negociacao(negociacao)
 
 
 @api.delete('/ferramentas/{ferramenta_id}', auth=usuario_bearer, tags=['Ferramentas'])
