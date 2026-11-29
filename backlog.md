@@ -155,6 +155,16 @@ Como locatário, quero escolher datas e solicitar uma reserva.
 ### US27 — Calcular preço
 Como usuário, quero conhecer o valor estimado antes de confirmar.
 
+**Origem:** RF26, RF27, RF28, RF29, RNF04, RNF08, RNF16 e RNF21.
+
+**Critério verificável:** a solicitação exige início e devolução futuros e válidos, devolução posterior ao início e duração igual ou superior ao período mínimo; entradas inválidas não chamam o repositório HTTP. O formulário mostra duração, estimativa com diária/semanal e estados de carregamento, envio, sucesso e falha. A API autenticada recalcula o valor e rejeita datas inválidas, anúncio indisponível, aluguel próprio e conflito de datas.
+
+**Evidência:** `tests/servicos.test.mjs` valida que datas malformadas, passadas, iguais, invertidas e período abaixo do mínimo não chamam o repositório; `tests/dominio.test.mjs` cobre duração e preço; `npm test` (55 testes aprovados); `npx tsc --noEmit` (sem erros); `cd backend && tutorial-env/bin/python manage.py test toolrent --verbosity 1` (21 testes aprovados). A devolução é tratada como limite final não incluído no cálculo dos dias.
+
+**Registro de utilidade:** não foi conduzido teste com participante externo ao desenvolvimento.
+
+**Defeito separado:** `npm run lint` não conclui por 11 erros e 3 avisos em arquivos preexistentes, fora do fluxo de solicitação. Nenhum diagnóstico do lint apontou a nova tela; revisar a configuração e os diagnósticos existentes em uma tarefa de qualidade separada.
+
 ### US28 — Validar disponibilidade
 Como sistema, quero impedir períodos inválidos ou conflitantes.
 

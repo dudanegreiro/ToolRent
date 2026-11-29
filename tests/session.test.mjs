@@ -28,6 +28,7 @@ test('rotas de perfil, anúncios próprios, aluguéis e publicação exigem sess
         'perfil',
         'meus-anuncios',
         'alugueis',
+        'solicitar-aluguel',
         'anuncio',
         'anuncio-detalhes',
         'anuncio-fotos',

@@ -22,7 +22,7 @@ export default function AlugueisScreen() {
                 <MaterialCommunityIcons name="calendar-check-outline" size={48} color="#E85D04" />
                 <Text style={styles.emptyTitle}>Nenhum aluguel para mostrar</Text>
                 <Text style={styles.emptyMessage}>
-                    O painel de aluguéis estará disponível quando o fluxo de reservas for implementado.
+                    Suas solicitações e locações serão listadas aqui quando o painel de acompanhamento for integrado.
                 </Text>
             </View>
         </SafeAreaView>
