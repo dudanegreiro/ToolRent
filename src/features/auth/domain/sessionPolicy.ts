@@ -2,6 +2,7 @@ const PRIVATE_ROUTES = new Set([
     'perfil',
     'meus-anuncios',
     'alugueis',
+    'aluguel-conversa',
     'solicitar-aluguel',
     'anuncio',
     'anuncio-detalhes',
