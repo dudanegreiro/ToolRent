@@ -13,7 +13,7 @@ from ninja import File, NinjaAPI, Schema, UploadedFile
 from ninja.security import HttpBearer
 from ninja.errors import HttpError
 
-from toolrent.models import Categoria, Ferramenta, Foto, Localizacao, Usuario
+from toolrent.models import Aluguel, Categoria, Ferramenta, Foto, Localizacao, Usuario
 
 api = NinjaAPI()
 SESSION_TOKEN_MAX_AGE = 24 * 60 * 60
@@ -158,6 +158,20 @@ class FerramentaOutput(Schema):
 class FotoOutput(Schema):
 	id: int
 	url: str
+
+
+class AluguelInput(Schema):
+	ferramenta_id: int
+	data_inicio: date
+	data_fim: date
+
+
+class AluguelOutput(Schema):
+	id: int
+	ferramenta_id: int
+	data_inicio: date
+	data_fim: date
+	valor_total: float
 
 
 @api.get('/usuarios', response=list[UsuarioOutput], tags=['Usuários'])
@@ -538,6 +552,54 @@ def atualizar_ferramenta(request, ferramenta_id: int, payload: FerramentaUpdateI
 
 	ferramenta.save()
 	return serializar_ferramenta(request, ferramenta)
+
+
+@api.post('/alugueis', response=AluguelOutput, auth=usuario_bearer, tags=['Aluguéis'])
+def solicitar_aluguel(request, payload: AluguelInput):
+	with transaction.atomic():
+		ferramenta = get_object_or_404(
+			Ferramenta.objects.select_for_update(),
+			id=payload.ferramenta_id,
+		)
+
+		if payload.data_inicio < date.today():
+			raise HttpError(400, 'A data de início não pode estar no passado.')
+		if payload.data_fim <= payload.data_inicio:
+			raise HttpError(400, 'A data de término deve ser posterior à data de início.')
+		if (payload.data_fim - payload.data_inicio).days < ferramenta.periodo_minimo:
+			raise HttpError(
+				400,
+				f'O período mínimo para esta ferramenta é de {ferramenta.periodo_minimo} dias.',
+			)
+		if not ferramenta.disponibilidade:
+			raise HttpError(400, 'Esta ferramenta não está disponível para aluguel.')
+		if ferramenta.usuario_id == request.auth.id:
+			raise HttpError(400, 'Você não pode solicitar o aluguel do seu próprio anúncio.')
+		if Aluguel.objects.filter(
+			ferramenta=ferramenta,
+			data_inicio__lt=payload.data_fim,
+			data_fim__gt=payload.data_inicio,
+		).exists():
+			raise HttpError(400, 'A ferramenta já possui um aluguel neste período.')
+
+		duracao_dias = (payload.data_fim - payload.data_inicio).days
+		semanas, dias_restantes = divmod(duracao_dias, 7)
+		preco_semanal = ferramenta.preco_semanal or ferramenta.preco_diaria * 7
+		valor_total = semanas * preco_semanal + dias_restantes * ferramenta.preco_diaria
+		aluguel = Aluguel.objects.create(
+			data_inicio=payload.data_inicio,
+			data_fim=payload.data_fim,
+			valor_total=valor_total,
+			ferramenta=ferramenta,
+			locatario=request.auth,
+		)
+	return {
+		'id': aluguel.id,
+		'ferramenta_id': aluguel.ferramenta_id,
+		'data_inicio': aluguel.data_inicio,
+		'data_fim': aluguel.data_fim,
+		'valor_total': aluguel.valor_total,
+	}
 
 
 @api.delete('/ferramentas/{ferramenta_id}', auth=usuario_bearer, tags=['Ferramentas'])

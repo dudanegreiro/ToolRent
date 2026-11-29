@@ -1,8 +1,10 @@
+from datetime import date, timedelta
+
 from django.contrib.auth.hashers import make_password
 from django.core import signing
 from django.test import TestCase
 
-from toolrent.models import Categoria, Ferramenta, Usuario
+from toolrent.models import Aluguel, Categoria, Ferramenta, Usuario
 
 
 class FerramentaUpdateAPITest(TestCase):
@@ -280,6 +282,101 @@ class FerramentaUpdateAPITest(TestCase):
 
         self.assertEqual(categoria_invalida.status_code, 400)
         self.assertEqual(ordenacao_invalida.status_code, 400)
+
+    def test_solicitar_aluguel_calcula_valor_no_servidor(self):
+        inicio = date.today() + timedelta(days=2)
+        fim = inicio + timedelta(days=10)
+        response = self.client.post(
+            '/api/alugueis',
+            data={
+                'ferramenta_id': self.ferramenta_de_outro.id,
+                'data_inicio': inicio.isoformat(),
+                'data_fim': fim.isoformat(),
+                'valor_total': 0,
+            },
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['valor_total'], 640)
+        self.assertEqual(Aluguel.objects.count(), 1)
+
+    def test_solicitar_aluguel_rejeita_periodo_invalido_e_menor_que_o_minimo(self):
+        inicio = date.today() + timedelta(days=2)
+        self.ferramenta_de_outro.periodo_minimo = 3
+        self.ferramenta_de_outro.save(update_fields=['periodo_minimo'])
+
+        datas_invalidas = [
+            (inicio, inicio),
+            (inicio + timedelta(days=1), inicio),
+            (date.today() - timedelta(days=1), inicio),
+            (inicio, inicio + timedelta(days=2)),
+        ]
+        respostas = [
+            self.client.post(
+                '/api/alugueis',
+                data={
+                    'ferramenta_id': self.ferramenta_de_outro.id,
+                    'data_inicio': data_inicio.isoformat(),
+                    'data_fim': data_fim.isoformat(),
+                },
+                content_type='application/json',
+                **self.authorization_for(self.usuario),
+            )
+            for data_inicio, data_fim in datas_invalidas
+        ]
+
+        self.assertTrue(all(response.status_code == 400 for response in respostas))
+        self.assertEqual(Aluguel.objects.count(), 0)
+
+    def test_solicitar_aluguel_requer_sessao_e_nao_permite_reservar_propria_ferramenta(self):
+        inicio = date.today() + timedelta(days=2)
+        payload = {
+            'ferramenta_id': self.ferramenta.id,
+            'data_inicio': inicio.isoformat(),
+            'data_fim': (inicio + timedelta(days=2)).isoformat(),
+        }
+
+        sem_sessao = self.client.post(
+            '/api/alugueis',
+            data=payload,
+            content_type='application/json',
+        )
+        proprio_anuncio = self.client.post(
+            '/api/alugueis',
+            data=payload,
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(sem_sessao.status_code, 401)
+        self.assertEqual(proprio_anuncio.status_code, 400)
+        self.assertEqual(Aluguel.objects.count(), 0)
+
+    def test_solicitar_aluguel_rejeita_conflito_de_datas(self):
+        inicio = date.today() + timedelta(days=2)
+        Aluguel.objects.create(
+            ferramenta=self.ferramenta_de_outro,
+            locatario=self.usuario,
+            data_inicio=inicio,
+            data_fim=inicio + timedelta(days=4),
+            valor_total=200,
+        )
+
+        response = self.client.post(
+            '/api/alugueis',
+            data={
+                'ferramenta_id': self.ferramenta_de_outro.id,
+                'data_inicio': (inicio + timedelta(days=2)).isoformat(),
+                'data_fim': (inicio + timedelta(days=5)).isoformat(),
+            },
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Aluguel.objects.count(), 1)
 
 
 class CategoriaAPITest(TestCase):

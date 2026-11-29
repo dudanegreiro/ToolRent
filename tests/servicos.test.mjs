@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { listarMeusAnuncios, publicarAnuncio } from '../src/features/anuncios/services/anuncioService.ts';
+import { solicitarAluguel } from '../src/features/alugueis/services/aluguelService.ts';
 import { adicionarBlobFotoValidado } from '../src/features/ferramentas/domain/fotoBlob.ts';
 
 // Repositorio falso de ferramentas: guarda o que foi criado numa lista
@@ -199,6 +200,70 @@ test('listarMeusAnuncios usa a consulta autenticada e descarta itens de outros u
     assert.deepEqual(minhas.map((ferramenta) => ferramenta.nome), ['Furadeira', 'Martelo']);
     assert.equal(ferramentas.chamadasListaPublica, 0);
     assert.equal(ferramentas.chamadasListaPropria, 1);
+});
+
+test('solicitarAluguel bloqueia datas invalidas e periodo minimo antes da requisicao', async () => {
+    let chamadas = 0;
+    const repositorio = {
+        async solicitar(payload) {
+            chamadas += 1;
+            return { id: 1, valor_total: 100, ...payload };
+        },
+    };
+    const hoje = new Date(2026, 0, 1);
+
+    const periodosInvalidos = [
+        ['31/02/2026', '05/03/2026', 'Informe datas válidas no formato DD/MM/AAAA.'],
+        ['02/01/2026', '02/01/2026', 'A data de término deve ser posterior à data de início.'],
+        ['05/01/2026', '03/01/2026', 'A data de término deve ser posterior à data de início.'],
+        ['31/12/2025', '03/01/2026', 'A data de início não pode estar no passado.'],
+    ];
+
+    for (const [data_inicio, data_fim, message] of periodosInvalidos) {
+        await assert.rejects(
+            solicitarAluguel(repositorio, {
+                ferramenta_id: 7,
+                data_inicio,
+                data_fim,
+            }, 1, hoje),
+            { message },
+        );
+    }
+
+    await assert.rejects(
+        solicitarAluguel(repositorio, {
+            ferramenta_id: 7,
+            data_inicio: '02/01/2026',
+            data_fim: '04/01/2026',
+        }, 3, hoje),
+        { message: 'O período mínimo para esta ferramenta é de 3 dias.' },
+    );
+
+    assert.equal(chamadas, 0);
+});
+
+test('solicitarAluguel normaliza datas antes de chamar o repositorio', async () => {
+    const payloads = [];
+    const repositorio = {
+        async solicitar(payload) {
+            payloads.push(payload);
+            return { id: 18, valor_total: 400, ...payload };
+        },
+    };
+
+    const aluguel = await solicitarAluguel(repositorio, {
+        ferramenta_id: 7,
+        data_inicio: '02/01/2026',
+        data_fim: '12/01/2026',
+    }, 3, new Date(2026, 0, 1));
+
+    assert.equal(aluguel.id, 18);
+    assert.equal(payloads.length, 1);
+    assert.deepEqual(payloads[0], {
+        ferramenta_id: 7,
+        data_inicio: '2026-01-02',
+        data_fim: '2026-01-12',
+    });
 });
 
 test('listarMeusAnuncios devolve lista vazia se o usuario nao tem anuncios', async () => {

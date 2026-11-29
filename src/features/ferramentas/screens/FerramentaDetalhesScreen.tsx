@@ -753,11 +753,26 @@ export default function FerramentaDetalhes() {
                         onSave={() => void handleSaveEdit()}
                     />
                 ) : (
-                    <ToolDetailsView
-                        params={detailParams}
-                        price={price}
-                        period={period}
-                    />
+                    <>
+                        <ToolDetailsView
+                            params={detailParams}
+                            price={price}
+                            period={period}
+                        />
+                        {!isOwner && detailParams.disponibilidade !== 'false' && (
+                            <TouchableOpacity
+                                style={styles.rentButton}
+                                onPress={() => router.push({
+                                    pathname: '/solicitar-aluguel',
+                                    params: { id: detailParams.id },
+                                } as Href)}
+                                activeOpacity={0.85}
+                                accessibilityRole="button"
+                            >
+                                <Text style={styles.rentButtonText}>Solicitar aluguel</Text>
+                            </TouchableOpacity>
+                        )}
+                    </>
                 )}
             </ScrollView>
             )}
@@ -887,6 +902,19 @@ const styles = StyleSheet.create({
         gap: 12,
         marginBottom: 16,
         marginTop: 18,
+    },
+    rentButton: {
+        alignItems: 'center',
+        backgroundColor: '#E85D04',
+        borderRadius: 12,
+        justifyContent: 'center',
+        marginBottom: 20,
+        marginTop: 18,
+        minHeight: 48,
+    },
+    rentButtonText: {
+        color: '#FFFFFF',
+        fontWeight: '700',
     },
     editButton: {
         alignItems: 'center',
