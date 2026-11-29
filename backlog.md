@@ -125,6 +125,12 @@ Como locador, quero cadastrar uma ferramenta em etapas completas.
 ### US21 — Enviar fotos
 Como locador, quero enviar fotos e definir a capa do anúncio.
 
+**Origem:** RF13 e RNF26.
+
+**Critério verificável:** o fluxo permite manter de uma a seis imagens, removê-las, alterar a ordem e definir a capa; a capa é enviada primeiro. Imagens vazias, blobs sem tipo `image/*` e seleções fora do limite são rejeitadas antes do envio.
+
+**Evidência:** testes em `tests/servicos.test.mjs` cobrem rejeição de lista vazia e acima do limite e garantem que blobs vazios ou não-imagem não são adicionados ao `FormData`; `npm test` (49 testes aprovados); `npx tsc --noEmit` sem erros.
+
 ### US22 — Definir preço e condições
 Como locador, quero configurar diária, período mínimo, caução e cancelamento.
 

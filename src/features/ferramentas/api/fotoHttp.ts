@@ -1,5 +1,6 @@
 import type { FotoRepository } from '@/features/ferramentas/services/fotoRepository';
 import type { Foto } from '@/features/ferramentas/types';
+import { adicionarBlobFotoValidado } from '@/features/ferramentas/domain/fotoBlob';
 import { API_URL } from '@/shared/http';
 import { Platform } from 'react-native';
 
@@ -11,8 +12,12 @@ export const fotoHttp: FotoRepository = {
 
         if (Platform.OS === 'web') {
             const fileResponse = await fetch(uri);
+            if (!fileResponse.ok) {
+                throw new Error('Não foi possível ler a foto selecionada.');
+            }
+
             const blob = await fileResponse.blob();
-            formData.append('arquivo', blob, `foto-${indice}.jpg`);
+            adicionarBlobFotoValidado(formData, blob, `foto-${indice}.jpg`);
         } else {
             formData.append('arquivo', {
                 uri,

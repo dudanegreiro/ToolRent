@@ -46,7 +46,7 @@ Pessoa responsável pela manutenção de dados e moderação, usando o Django Ad
 | RF10 | Diferenciar visualmente locador e locatário em ações e telas autorizadas. |
 | RF11 | Permitir cadastro de categorias administráveis e mostrar categorias padrão. |
 | RF12 | Permitir publicar anúncio com categoria, título, marca, modelo, estado, descrição e itens inclusos. |
-| RF13 | Permitir associar até seis fotos ao anúncio e escolher a primeira foto como capa. |
+| RF13 | Permitir selecionar, remover e ordenar até seis fotos do anúncio, escolher a capa e exigir ao menos uma imagem válida para publicar. |
 | RF14 | Permitir configurar diária, estimativa semanal, período mínimo, caução, cancelamento e entrega. |
 | RF15 | Permitir informar endereço, bairro, cidade, latitude e longitude e opção de entrega. |
 | RF16 | Permitir revisar todos os dados antes da publicação. |
