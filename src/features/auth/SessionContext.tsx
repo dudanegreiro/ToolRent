@@ -71,6 +71,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
       usuarioId: String(user.id),
       email: user.email,
       nome: user.nome,
+      token: user.token,
       expiresAt: Date.now() + SESSION_DURATION_MS,
     };
 

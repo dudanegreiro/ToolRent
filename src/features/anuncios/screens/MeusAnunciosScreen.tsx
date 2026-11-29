@@ -5,9 +5,11 @@ import { useSession } from '@/features/auth/useSession';
 import { goBackOrHome } from '@/shared/navigation';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Href, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import {
     ActivityIndicator,
+    Alert,
     Image,
     SafeAreaView,
     ScrollView,
@@ -24,31 +26,84 @@ export default function MeusAnuncios() {
     const [tools, setTools] = useState<Ferramenta[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const [reloadAttempt, setReloadAttempt] = useState(0);
+    const [deletingToolId, setDeletingToolId] = useState<number | null>(null);
 
-    useEffect(() => {
+    useFocusEffect(useCallback(() => {
+        let isCurrentRequest = true;
+
         const loadMyTools = async () => {
+            setLoading(true);
+            setError(null);
+
             if (!usuarioId) {
-                setError('Sessão de usuário inválida. Faça login novamente.');
-                setLoading(false);
+                if (isCurrentRequest) {
+                    setError('Sessão de usuário inválida. Faça login novamente.');
+                    setLoading(false);
+                }
                 return;
             }
 
             try {
                 const myTools = await listarMeusAnuncios(ferramentaHttp, usuarioId);
-                setTools(myTools);
+                if (isCurrentRequest) {
+                    setTools(myTools);
+                }
             } catch (requestError) {
-                setError(
-                    requestError instanceof Error
-                        ? requestError.message
-                        : 'Não foi possível carregar seus anúncios.',
-                );
+                if (isCurrentRequest) {
+                    setError(
+                        requestError instanceof Error
+                            ? requestError.message
+                            : 'Não foi possível carregar seus anúncios.',
+                    );
+                }
             } finally {
-                setLoading(false);
+                if (isCurrentRequest) {
+                    setLoading(false);
+                }
             }
         };
 
         void loadMyTools();
-    }, [usuarioId]);
+
+        return () => {
+            isCurrentRequest = false;
+        };
+    }, [usuarioId, reloadAttempt]));
+
+    const excluirFerramenta = async (tool: Ferramenta) => {
+        setDeletingToolId(tool.id);
+        setActionError(null);
+
+        try {
+            await ferramentaHttp.excluir(tool.id);
+            setTools((currentTools) => currentTools.filter((item) => item.id !== tool.id));
+        } catch (deleteError) {
+            setActionError(
+                deleteError instanceof Error
+                    ? deleteError.message
+                    : 'Não foi possível excluir esta ferramenta.',
+            );
+        } finally {
+            setDeletingToolId(null);
+        }
+    };
+
+    const confirmarExclusao = (tool: Ferramenta) => {
+        Alert.alert(
+            'Excluir ferramenta',
+            `Deseja excluir o anúncio "${tool.nome}"? Esta ação não pode ser desfeita.`,
+            [
+                { text: 'Cancelar', style: 'cancel' },
+                {
+                    text: 'Excluir',
+                    style: 'destructive',
+                    onPress: () => void excluirFerramenta(tool),
+                },
+            ],
+        );
+    };
 
     return (
         <SafeAreaView style={styles.container}>
@@ -88,7 +143,7 @@ export default function MeusAnuncios() {
                     <Text style={styles.emptySubtitle}>{error}</Text>
                     <TouchableOpacity
                         style={styles.retryButton}
-                        onPress={() => router.replace({ pathname: '/meus-anuncios', params: { usuarioId } } as Href)}
+                        onPress={() => setReloadAttempt((attempt) => attempt + 1)}
                     >
                         <Text style={styles.retryButtonText}>Tentar novamente</Text>
                     </TouchableOpacity>
@@ -109,62 +164,79 @@ export default function MeusAnuncios() {
                 </View>
             ) : (
                 <ScrollView contentContainerStyle={styles.listContent}>
+                    {actionError ? (
+                        <Text style={styles.actionError} accessibilityRole="alert">{actionError}</Text>
+                    ) : null}
                     {tools.map((tool) => {
-                        const cover = tool.fotos?.[0]?.url;
-                        const toolParams = {
-                            id: String(tool.id),
-                            nome: tool.nome,
-                            marca: tool.marca,
-                            modelo: tool.modelo,
-                            estado_conservacao: tool.estado_conservacao,
-                            descricao: tool.descricao,
-                            itens_inclusos: tool.itens_inclusos ?? '',
-                            preco_diaria: String(tool.preco_diaria),
-                            preco_semanal: String(tool.preco_semanal),
-                            periodo_minimo: String(tool.periodo_minimo),
-                            exige_caucao: String(tool.exige_caucao),
-                            politica_cancelamento: tool.politica_cancelamento,
-                            entrega: String(tool.entrega),
-                            disponibilidade: String(tool.disponibilidade),
-                            status_aprovacao: tool.status_aprovacao,
-                            categoria_id: String(tool.categoria_id),
-                            usuario_id: String(tool.usuario_id),
-                            fotos: JSON.stringify(tool.fotos.map((foto) => foto.url)),
-                        };
-
                         return (
-                            <TouchableOpacity
+                            <View
                                 key={tool.id}
                                 style={styles.card}
-                                activeOpacity={0.85}
-                                onPress={() => router.push({
-                                    pathname: '/ferramenta-detalhes',
-                                    params: toolParams,
-                                } as Href)}
                             >
-                                {cover ? (
-                                    <Image
-                                        source={{ uri: cover }}
-                                        style={styles.cardImage}
-                                        resizeMode="cover"
-                                    />
-                                ) : (
-                                    <View style={[styles.cardImage, styles.cardImagePlaceholder]}>
-                                        <MaterialCommunityIcons name="wrench-outline" size={28} color="#E85D04" />
-                                    </View>
-                                )}
+                                <TouchableOpacity
+                                    style={styles.cardMain}
+                                    activeOpacity={0.85}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Ver detalhes de ${tool.nome}`}
+                                    onPress={() => router.push({
+                                        pathname: '/ferramenta-detalhes',
+                                        params: { id: String(tool.id) },
+                                    } as Href)}
+                                >
+                                    {tool.fotos?.[0]?.url ? (
+                                        <Image
+                                            source={{ uri: tool.fotos[0].url }}
+                                            style={styles.cardImage}
+                                            resizeMode="cover"
+                                        />
+                                    ) : (
+                                        <View style={[styles.cardImage, styles.cardImagePlaceholder]}>
+                                            <MaterialCommunityIcons name="wrench-outline" size={28} color="#E85D04" />
+                                        </View>
+                                    )}
 
-                                <View style={styles.cardBody}>
-                                    <Text style={styles.cardTitle}>{tool.nome}</Text>
-                                    <Text style={styles.cardMeta}>{tool.marca} • {tool.modelo}</Text>
-                                    <Text style={styles.cardPrice}>R$ {Number(tool.preco_diaria).toFixed(2)}/dia</Text>
+                                    <View style={styles.cardBody}>
+                                        <Text style={styles.cardTitle}>{tool.nome}</Text>
+                                        <Text style={styles.cardMeta}>{tool.marca} • {tool.modelo}</Text>
+                                        <Text style={styles.cardPrice}>R$ {Number(tool.preco_diaria).toFixed(2)}/dia</Text>
 
-                                    <View style={styles.rowInfo}>
-                                        <Text style={styles.badge}>{tool.disponibilidade ? 'Disponível' : 'Indisponível'}</Text>
-                                        <Text style={styles.status}>{tool.status_aprovacao}</Text>
+                                        <View style={styles.rowInfo}>
+                                            <Text style={styles.badge}>{tool.disponibilidade ? 'Disponível' : 'Indisponível'}</Text>
+                                            <Text style={styles.status}>{tool.status_aprovacao}</Text>
+                                        </View>
                                     </View>
+                                </TouchableOpacity>
+                                <View style={styles.cardActions}>
+                                    <TouchableOpacity
+                                        style={styles.editAction}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`Editar ${tool.nome}`}
+                                        onPress={() => router.push({
+                                            pathname: '/ferramenta-detalhes',
+                                            params: { id: String(tool.id), editar: 'true' },
+                                        } as Href)}
+                                    >
+                                        <MaterialCommunityIcons name="pencil-outline" size={17} color="#1F3D4A" />
+                                        <Text style={styles.editActionText}>Editar</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={styles.deleteAction}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`Excluir ${tool.nome}`}
+                                        disabled={deletingToolId === tool.id}
+                                        onPress={() => confirmarExclusao(tool)}
+                                    >
+                                        {deletingToolId === tool.id ? (
+                                            <ActivityIndicator size="small" color="#B42318" />
+                                        ) : (
+                                            <MaterialCommunityIcons name="delete-outline" size={17} color="#B42318" />
+                                        )}
+                                        <Text style={styles.deleteActionText}>
+                                            {deletingToolId === tool.id ? 'Excluindo...' : 'Excluir'}
+                                        </Text>
+                                    </TouchableOpacity>
                                 </View>
-                            </TouchableOpacity>
+                            </View>
                         );
                     })}
                 </ScrollView>
@@ -277,9 +349,12 @@ const styles = StyleSheet.create({
         borderColor: '#E5E7EB',
         borderRadius: 14,
         borderWidth: 1,
-        flexDirection: 'row',
         marginBottom: 16,
         overflow: 'hidden',
+    },
+    cardMain: {
+        alignItems: 'stretch',
+        flexDirection: 'row',
     },
     cardImage: {
         backgroundColor: '#E5E7EB',
@@ -294,6 +369,47 @@ const styles = StyleSheet.create({
     cardBody: {
         flex: 1,
         padding: 14,
+    },
+    cardActions: {
+        borderTopColor: '#E5E7EB',
+        borderTopWidth: 1,
+        flexDirection: 'row',
+        justifyContent: 'flex-end',
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+    },
+    editAction: {
+        alignItems: 'center',
+        flexDirection: 'row',
+        justifyContent: 'center',
+        minHeight: 44,
+        minWidth: 88,
+    },
+    editActionText: {
+        color: '#1F3D4A',
+        fontSize: 13,
+        fontWeight: '700',
+        marginLeft: 5,
+    },
+    deleteAction: {
+        alignItems: 'center',
+        flexDirection: 'row',
+        justifyContent: 'center',
+        minHeight: 44,
+        minWidth: 96,
+    },
+    deleteActionText: {
+        color: '#B42318',
+        fontSize: 13,
+        fontWeight: '700',
+        marginLeft: 5,
+    },
+    actionError: {
+        backgroundColor: '#FEF3F2',
+        borderRadius: 10,
+        color: '#B42318',
+        marginBottom: 12,
+        padding: 12,
     },
     cardTitle: {
         color: '#1F3D4A',

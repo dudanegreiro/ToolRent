@@ -143,6 +143,10 @@ Como locador, quero confirmar os dados antes da publicação.
 ### US25 — Gerenciar anúncios próprios
 Como locador, quero listar, editar e excluir minhas ferramentas.
 
+**Origem:** RF17, RF18, RF19, RN13, RNF04, RNF21 e RNF22.
+**Critério verificável:** depois do login, `/meus-anuncios` lista somente as ferramentas do usuário autenticado; apresenta carregamento, lista vazia, falha e retry; permite abrir a edição e excluir mediante confirmação. Sem token a API responde 401; com token de outro usuário, edição e exclusão respondem 404 e não alteram dados.
+**Evidência automatizada:** `cd backend && tutorial-env/bin/python manage.py test toolrent --verbosity 1` (17 testes aprovados, incluindo token, listagem isolada e operações próprias/entre usuários); `npm test` (49 testes aprovados, incluindo filtragem adicional no serviço); `npx tsc --noEmit` (sem erros). O estado de carregamento, falha e retry fica em `src/features/anuncios/screens/MeusAnunciosScreen.tsx`; o teste de utilidade não foi realizado.
+
 ## EP04 — Solicitação e reserva
 
 ### US26 — Solicitar aluguel
@@ -248,3 +252,23 @@ Como equipe, queremos evidências do que funcionou e melhorias futuras.
 
 - Não houve mudança em RF20, RF21, RF22 ou RF24 durante esta entrega.
 - Alterações futuras de critérios devem ser incluídas em uma nova história priorizada antes da implementação.
+
+## Registro de qualidade da entrega de gerenciamento de ferramentas próprias
+
+### Defeitos registrados e corrigidos
+
+- A tela carregava a listagem pública completa e filtrava por `usuario_id` somente no cliente. A listagem de ferramentas próprias agora usa endpoint autenticado e filtrado pelo usuário identificado no token.
+- `PATCH` e `DELETE` aceitavam alterações sem autenticação e sem verificar propriedade. As operações de criação, edição e exclusão agora exigem token assinado e só operam sobre ferramentas do usuário autenticado.
+- O retry da tela de anúncios podia depender de remontagem da rota. Agora executa novamente a consulta e a tela recarrega ao voltar da edição.
+
+### Necessidades novas
+
+- Nenhuma necessidade fora do escopo de US25 foi identificada. Mudanças de requisito devem voltar ao backlog para priorização antes da implementação.
+
+### Registro de utilidade
+
+- Não foi conduzido teste de utilidade nesta entrega. Se realizado, deve envolver participante externo ao desenvolvimento, apresentar a tarefa sem explicar a tela e registrar observações sem induzir respostas.
+
+### Mudanças de requisito
+
+- Não houve mudança nos requisitos de US25 durante esta entrega.

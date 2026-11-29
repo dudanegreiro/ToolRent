@@ -29,6 +29,12 @@ export const ferramentaHttp: FerramentaRepository = {
         });
     },
 
+    listarDoUsuario() {
+        return request<Ferramenta[]>('/minhas-ferramentas', {
+            method: 'GET',
+        });
+    },
+
     criar(dados) {
         return request<Ferramenta>('/ferramentas', {
             method: 'POST',

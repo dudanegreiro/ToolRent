@@ -1,16 +1,28 @@
+from django.contrib.auth.hashers import make_password
+from django.core import signing
 from django.test import TestCase
 
 from toolrent.models import Categoria, Ferramenta, Usuario
 
 
 class FerramentaUpdateAPITest(TestCase):
+    session_salt = 'toolrent.api-session'
+
     def setUp(self):
         self.usuario = Usuario.objects.create(
             nome='Teste',
             email='teste@email.com',
             cpf='123.456.789-09',
-            senha='hashed',
+            senha=make_password('senha-segura-123'),
             telefone='11999999999',
+            data_cadastro='2024-01-01',
+        )
+        self.outro_usuario = Usuario.objects.create(
+            nome='Outro',
+            email='outro@email.com',
+            cpf='987.654.321-00',
+            senha=make_password('outra-senha-123'),
+            telefone='11988888888',
             data_cadastro='2024-01-01',
         )
         self.categoria = Categoria.objects.create(
@@ -35,6 +47,31 @@ class FerramentaUpdateAPITest(TestCase):
             usuario=self.usuario,
             categoria=self.categoria,
         )
+        self.ferramenta_de_outro = Ferramenta.objects.create(
+            nome='Serra',
+            marca='Makita',
+            modelo='HS7600',
+            estado_conservacao='Novo',
+            descricao='Serra circular',
+            itens_inclusos='',
+            preco_diaria=80,
+            preco_semanal=400,
+            periodo_minimo=1,
+            exige_caucao=False,
+            politica_cancelamento='Flexível',
+            entrega=False,
+            disponibilidade=True,
+            data_cadastro='2024-01-01',
+            usuario=self.outro_usuario,
+            categoria=self.categoria,
+        )
+
+    def authorization_for(self, usuario):
+        token = signing.dumps(
+            {'usuario_id': usuario.id},
+            salt=self.session_salt,
+        )
+        return {'HTTP_AUTHORIZATION': f'Bearer {token}'}
 
     def test_patch_ferramenta_updates_entrega_and_disponibilidade(self):
         response = self.client.patch(
@@ -44,12 +81,122 @@ class FerramentaUpdateAPITest(TestCase):
                 'disponibilidade': False,
             },
             content_type='application/json',
+            **self.authorization_for(self.usuario),
         )
 
         self.assertEqual(response.status_code, 200)
         self.ferramenta.refresh_from_db()
         self.assertTrue(self.ferramenta.entrega)
         self.assertFalse(self.ferramenta.disponibilidade)
+
+    def test_listar_minhas_ferramentas_requer_sessao_autenticada(self):
+        response = self.client.get('/api/minhas-ferramentas')
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_listar_minhas_ferramentas_nao_inclui_ferramentas_de_outros_usuarios(self):
+        response = self.client.get(
+            '/api/minhas-ferramentas',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [item['id'] for item in response.json()],
+            [self.ferramenta.id],
+        )
+        self.assertNotIn(self.ferramenta_de_outro.id, [item['id'] for item in response.json()])
+
+    def test_login_emite_token_aceito_pelo_endpoint_de_ferramentas_proprias(self):
+        login = self.client.post(
+            '/api/login',
+            data={'email': self.usuario.email, 'senha': 'senha-segura-123'},
+            content_type='application/json',
+        )
+
+        self.assertEqual(login.status_code, 200)
+        token = login.json()['token']
+        response = self.client.get(
+            '/api/minhas-ferramentas',
+            HTTP_AUTHORIZATION=f'Bearer {token}',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item['id'] for item in response.json()], [self.ferramenta.id])
+
+    def test_usuario_nao_pode_editar_ferramenta_de_outra_pessoa(self):
+        response = self.client.patch(
+            f'/api/ferramentas/{self.ferramenta_de_outro.id}',
+            data={'nome': 'Alteração indevida'},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.ferramenta_de_outro.refresh_from_db()
+        self.assertEqual(self.ferramenta_de_outro.nome, 'Serra')
+
+    def test_usuario_nao_pode_excluir_ferramenta_de_outra_pessoa(self):
+        response = self.client.delete(
+            f'/api/ferramentas/{self.ferramenta_de_outro.id}',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(Ferramenta.objects.filter(id=self.ferramenta_de_outro.id).exists())
+
+    def test_usuario_pode_excluir_sua_propria_ferramenta(self):
+        response = self.client.delete(
+            f'/api/ferramentas/{self.ferramenta.id}',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Ferramenta.objects.filter(id=self.ferramenta.id).exists())
+
+    def test_edicao_e_exclusao_sem_token_sao_rejeitadas(self):
+        edicao = self.client.patch(
+            f'/api/ferramentas/{self.ferramenta.id}',
+            data={'nome': 'Alteração sem token'},
+            content_type='application/json',
+        )
+        exclusao = self.client.delete(f'/api/ferramentas/{self.ferramenta.id}')
+
+        self.assertEqual(edicao.status_code, 401)
+        self.assertEqual(exclusao.status_code, 401)
+        self.ferramenta.refresh_from_db()
+        self.assertEqual(self.ferramenta.nome, 'Furadeira')
+
+    def test_criacao_exige_token_e_nao_aceita_id_de_outro_usuario(self):
+        payload = {
+            'nome': 'Lixadeira',
+            'marca': 'Bosch',
+            'modelo': 'GEX',
+            'estado_conservacao': 'Boa',
+            'descricao': 'Lixadeira orbital',
+            'preco_diaria': 45,
+            'preco_semanal': 280,
+            'endereco': 'Rua 1',
+            'bairro': 'Centro',
+            'cidade': 'Palmas',
+            'usuario_id': self.outro_usuario.id,
+            'categoria_id': self.categoria.id,
+        }
+
+        sem_token = self.client.post(
+            '/api/ferramentas',
+            data={**payload, 'usuario_id': self.usuario.id},
+            content_type='application/json',
+        )
+        id_de_terceiro = self.client.post(
+            '/api/ferramentas',
+            data=payload,
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(sem_token.status_code, 401)
+        self.assertEqual(id_de_terceiro.status_code, 403)
 
     def test_obter_ferramenta_por_id_retorna_detalhes_e_galeria(self):
         self.ferramenta.fotos.create(url='https://example.com/furadeira.jpg')

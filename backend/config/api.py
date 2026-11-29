@@ -10,11 +10,36 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from ninja import File, NinjaAPI, Schema, UploadedFile
+from ninja.security import HttpBearer
 from ninja.errors import HttpError
 
 from toolrent.models import Categoria, Ferramenta, Foto, Localizacao, Usuario
 
 api = NinjaAPI()
+SESSION_TOKEN_MAX_AGE = 24 * 60 * 60
+SESSION_TOKEN_SALT = 'toolrent.api-session'
+
+
+class UsuarioBearer(HttpBearer):
+	def authenticate(self, request, token):
+		try:
+			dados = signing.loads(
+				token,
+				salt=SESSION_TOKEN_SALT,
+				max_age=SESSION_TOKEN_MAX_AGE,
+			)
+		except (BadSignature, SignatureExpired):
+			return None
+
+		if not isinstance(dados, dict):
+			return None
+		usuario_id = dados.get('usuario_id')
+		if type(usuario_id) is not int:
+			return None
+		return Usuario.objects.filter(id=usuario_id).first()
+
+
+usuario_bearer = UsuarioBearer()
 
 
 class UsuarioInput(Schema):
@@ -32,6 +57,10 @@ class UsuarioOutput(Schema):
 	cpf: str
 	telefone: str
 	data_cadastro: date
+
+
+class LoginOutput(UsuarioOutput):
+	token: str
 
 
 class UsuarioUpdateInput(Schema):
@@ -190,14 +219,25 @@ def criar_usuario(request, payload: UsuarioInput):
 		raise HttpError(400, 'Não foi possível concluir o cadastro. Verifique os dados e tente novamente.')
 
 
-@api.post('/login', response=UsuarioOutput, tags=['Autenticação'])
+@api.post('/login', response=LoginOutput, tags=['Autenticação'])
 def login(request, payload: LoginInput):
 	usuario = Usuario.objects.filter(email=payload.email.strip().lower()).first()
 
 	if usuario is None or not check_password(payload.senha, usuario.senha):
 		raise HttpError(401, 'E-mail ou senha inválidos.')
 
-	return usuario
+	return {
+		'id': usuario.id,
+		'nome': usuario.nome,
+		'email': usuario.email,
+		'cpf': usuario.cpf,
+		'telefone': usuario.telefone,
+		'data_cadastro': usuario.data_cadastro,
+		'token': signing.dumps(
+			{'usuario_id': usuario.id},
+			salt=SESSION_TOKEN_SALT,
+		),
+	}
 
 
 @api.post('/recuperar-senha', tags=['Autenticação'])
@@ -328,6 +368,17 @@ def listar_ferramentas(request):
 	return [serializar_ferramenta(request, ferramenta) for ferramenta in ferramentas]
 
 
+@api.get('/minhas-ferramentas', response=list[FerramentaOutput], auth=usuario_bearer, tags=['Ferramentas'])
+def listar_minhas_ferramentas(request):
+	ferramentas = (
+		Ferramenta.objects
+		.filter(usuario=request.auth)
+		.select_related('usuario', 'categoria')
+		.prefetch_related('fotos')
+	)
+	return [serializar_ferramenta(request, ferramenta) for ferramenta in ferramentas]
+
+
 def serializar_ferramenta(request, ferramenta):
 	fotos = []
 	for foto in ferramenta.fotos.all():
@@ -376,11 +427,10 @@ def enviar_foto(request, arquivo: UploadedFile = File(...)):
 	return {'id': foto.id, 'url': foto.url}
 
 
-@api.post('/ferramentas', response=FerramentaOutput, tags=['Ferramentas'])
+@api.post('/ferramentas', response=FerramentaOutput, auth=usuario_bearer, tags=['Ferramentas'])
 def criar_ferramenta(request, payload: FerramentaInput):
-	usuario = Usuario.objects.filter(id=payload.usuario_id).first()
-	if usuario is None:
-		raise HttpError(400, 'Usuário não encontrado. Faça login novamente e tente publicar o anúncio.')
+	if payload.usuario_id != request.auth.id:
+		raise HttpError(403, 'Você só pode publicar ferramentas em sua própria conta.')
 
 	categoria = Categoria.objects.filter(id=payload.categoria_id).first()
 	if categoria is None:
@@ -405,7 +455,7 @@ def criar_ferramenta(request, payload: FerramentaInput):
 			entrega=payload.entrega,
 			disponibilidade=payload.disponibilidade,
 			data_cadastro=date.today(),
-			usuario=usuario,
+			usuario=request.auth,
 			categoria=categoria,
 		)
 
@@ -428,9 +478,9 @@ def criar_ferramenta(request, payload: FerramentaInput):
 
 	return serializar_ferramenta(request, ferramenta)
 
-@api.patch('/ferramentas/{ferramenta_id}', response=FerramentaOutput, tags=['Ferramentas'])
+@api.patch('/ferramentas/{ferramenta_id}', response=FerramentaOutput, auth=usuario_bearer, tags=['Ferramentas'])
 def atualizar_ferramenta(request, ferramenta_id: int, payload: FerramentaUpdateInput):
-	ferramenta = get_object_or_404(Ferramenta, id=ferramenta_id)
+	ferramenta = get_object_or_404(Ferramenta, id=ferramenta_id, usuario=request.auth)
 
 	if payload.nome is not None:
 		if not payload.nome.strip():
@@ -490,8 +540,8 @@ def atualizar_ferramenta(request, ferramenta_id: int, payload: FerramentaUpdateI
 	return serializar_ferramenta(request, ferramenta)
 
 
-@api.delete('/ferramentas/{ferramenta_id}', tags=['Ferramentas'])
+@api.delete('/ferramentas/{ferramenta_id}', auth=usuario_bearer, tags=['Ferramentas'])
 def excluir_ferramenta(request, ferramenta_id: int):
-	ferramenta = get_object_or_404(Ferramenta, id=ferramenta_id)
+	ferramenta = get_object_or_404(Ferramenta, id=ferramenta_id, usuario=request.auth)
 	ferramenta.delete()
 	return {'sucesso': True}
