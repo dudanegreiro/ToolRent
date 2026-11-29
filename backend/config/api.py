@@ -174,6 +174,17 @@ class AluguelOutput(Schema):
 	valor_total: float
 
 
+class AluguelResumoOutput(Schema):
+	id: int
+	ferramenta_id: int
+	ferramenta_nome: str
+	data_inicio: date
+	data_fim: date
+	valor_total: float
+	locatario_id: int
+	locador_id: int
+
+
 @api.get('/usuarios', response=list[UsuarioOutput], tags=['Usuários'])
 def listar_usuarios(request):
 	return Usuario.objects.all()
@@ -600,6 +611,31 @@ def solicitar_aluguel(request, payload: AluguelInput):
 		'data_fim': aluguel.data_fim,
 		'valor_total': aluguel.valor_total,
 	}
+
+
+@api.get('/alugueis', response=list[AluguelResumoOutput], auth=usuario_bearer, tags=['Aluguéis'])
+def listar_meus_alugueis(request):
+	alugueis = Aluguel.objects.filter(
+		Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
+	).select_related(
+		'ferramenta',
+	).order_by(
+		'-data_inicio',
+		'-id',
+	)
+	return [
+		{
+			'id': aluguel.id,
+			'ferramenta_id': aluguel.ferramenta_id,
+			'ferramenta_nome': aluguel.ferramenta.nome,
+			'data_inicio': aluguel.data_inicio,
+			'data_fim': aluguel.data_fim,
+			'valor_total': aluguel.valor_total,
+			'locatario_id': aluguel.locatario_id,
+			'locador_id': aluguel.ferramenta.usuario_id,
+		}
+		for aluguel in alugueis
+	]
 
 
 @api.delete('/ferramentas/{ferramenta_id}', auth=usuario_bearer, tags=['Ferramentas'])

@@ -11,9 +11,65 @@ export type AluguelCriado = SolicitarAluguelPayload & {
     valor_total: number;
 };
 
+export type AluguelResumo = {
+    id: number;
+    ferramenta_id: number;
+    ferramenta_nome: string;
+    data_inicio: string;
+    data_fim: string;
+    valor_total: number;
+    locatario_id: number;
+    locador_id: number;
+};
+
+export type FiltroDataAluguel = 'todos' | 'proximos' | 'anteriores';
+
 export type AluguelRepository = {
     solicitar(payload: SolicitarAluguelPayload): Promise<AluguelCriado>;
 };
+
+export type AluguelListRepository = {
+    listar(): Promise<AluguelResumo[]>;
+};
+
+export async function listarMeusAlugueis(
+    repository: AluguelListRepository,
+    usuarioId: string,
+): Promise<AluguelResumo[]> {
+    const id = Number(usuarioId);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+        throw new Error('Sessão de usuário inválida. Faça login novamente.');
+    }
+
+    const alugueis = await repository.listar();
+    return alugueis.filter(
+        (aluguel) => aluguel.locatario_id === id || aluguel.locador_id === id,
+    );
+}
+
+export function filtrarAlugueisPorData(
+    alugueis: AluguelResumo[],
+    filtro: FiltroDataAluguel,
+    hoje = new Date(),
+): AluguelResumo[] {
+    if (filtro === 'todos') {
+        return alugueis;
+    }
+
+    const hojeIso = [
+        hoje.getFullYear(),
+        String(hoje.getMonth() + 1).padStart(2, '0'),
+        String(hoje.getDate()).padStart(2, '0'),
+    ].join('-');
+
+    return alugueis.filter((aluguel) => {
+        const inicio = normalizarDataReserva(aluguel.data_inicio);
+        if (!inicio) {
+            return false;
+        }
+        return filtro === 'proximos' ? inicio >= hojeIso : inicio < hojeIso;
+    });
+}
 
 export async function solicitarAluguel(
     repository: AluguelRepository,

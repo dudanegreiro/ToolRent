@@ -5,7 +5,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { listarMeusAnuncios, publicarAnuncio } from '../src/features/anuncios/services/anuncioService.ts';
-import { solicitarAluguel } from '../src/features/alugueis/services/aluguelService.ts';
+import {
+    filtrarAlugueisPorData,
+    listarMeusAlugueis,
+    solicitarAluguel,
+} from '../src/features/alugueis/services/aluguelService.ts';
 import { adicionarBlobFotoValidado } from '../src/features/ferramentas/domain/fotoBlob.ts';
 
 // Repositorio falso de ferramentas: guarda o que foi criado numa lista
@@ -272,4 +276,58 @@ test('listarMeusAnuncios devolve lista vazia se o usuario nao tem anuncios', asy
     const minhas = await listarMeusAnuncios(ferramentas, '50');
 
     assert.deepEqual(minhas, []);
+});
+
+test('listarMeusAlugueis mantem somente alugueis dos quais o usuario participa', async () => {
+    let chamadas = 0;
+    const repository = {
+        async listar() {
+            chamadas += 1;
+            return [
+                { id: 1, locatario_id: 7, locador_id: 12 },
+                { id: 2, locatario_id: 12, locador_id: 7 },
+                { id: 3, locatario_id: 12, locador_id: 15 },
+            ];
+        },
+    };
+
+    const meusAlugueis = await listarMeusAlugueis(repository, '7');
+
+    assert.deepEqual(meusAlugueis.map(({ id }) => id), [1, 2]);
+    assert.equal(chamadas, 1);
+});
+
+test('listarMeusAlugueis rejeita sessao invalida sem consultar o repositorio', async () => {
+    let chamadas = 0;
+
+    await assert.rejects(
+        listarMeusAlugueis({
+            async listar() {
+                chamadas += 1;
+                return [];
+            },
+        }, '0'),
+        { message: 'Sessão de usuário inválida. Faça login novamente.' },
+    );
+
+    assert.equal(chamadas, 0);
+});
+
+test('filtrarAlugueisPorData separa solicitacoes futuras e anteriores', () => {
+    const alugueis = [
+        { id: 1, data_inicio: '2026-01-09' },
+        { id: 2, data_inicio: '2026-01-10' },
+        { id: 3, data_inicio: '2026-01-11' },
+    ];
+    const hoje = new Date(2026, 0, 10);
+
+    assert.deepEqual(
+        filtrarAlugueisPorData(alugueis, 'proximos', hoje).map(({ id }) => id),
+        [2, 3],
+    );
+    assert.deepEqual(
+        filtrarAlugueisPorData(alugueis, 'anteriores', hoje).map(({ id }) => id),
+        [1],
+    );
+    assert.deepEqual(filtrarAlugueisPorData(alugueis, 'todos', hoje), alugueis);
 });

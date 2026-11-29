@@ -378,6 +378,81 @@ class FerramentaUpdateAPITest(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(Aluguel.objects.count(), 1)
 
+    def test_listar_alugueis_requer_sessao_autenticada(self):
+        response = self.client.get('/api/alugueis')
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_listar_alugueis_retorna_somente_alugueis_dos_quais_usuario_participa(self):
+        terceiro = Usuario.objects.create(
+            nome='Terceiro',
+            email='terceiro@email.com',
+            cpf='111.222.333-44',
+            senha=make_password('terceira-senha-123'),
+            telefone='11977777777',
+            data_cadastro='2024-01-01',
+        )
+        ferramenta_de_terceiro = Ferramenta.objects.create(
+            nome='Parafusadeira',
+            marca='DeWalt',
+            modelo='DCD',
+            estado_conservacao='Novo',
+            descricao='Parafusadeira',
+            itens_inclusos='',
+            preco_diaria=60,
+            preco_semanal=300,
+            periodo_minimo=1,
+            exige_caucao=False,
+            politica_cancelamento='Flexível',
+            entrega=False,
+            disponibilidade=True,
+            data_cadastro='2024-01-01',
+            usuario=terceiro,
+            categoria=self.categoria,
+        )
+        aluguel_realizado = Aluguel.objects.create(
+            ferramenta=self.ferramenta_de_outro,
+            locatario=self.usuario,
+            data_inicio=date.today() + timedelta(days=3),
+            data_fim=date.today() + timedelta(days=5),
+            valor_total=100,
+        )
+        aluguel_recebido = Aluguel.objects.create(
+            ferramenta=self.ferramenta,
+            locatario=self.outro_usuario,
+            data_inicio=date.today() + timedelta(days=6),
+            data_fim=date.today() + timedelta(days=8),
+            valor_total=100,
+        )
+        aluguel_de_terceiros = Aluguel.objects.create(
+            ferramenta=ferramenta_de_terceiro,
+            locatario=self.outro_usuario,
+            data_inicio=date.today() + timedelta(days=9),
+            data_fim=date.today() + timedelta(days=11),
+            valor_total=100,
+        )
+
+        response = self.client.get(
+            '/api/alugueis',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        rentals = response.json()
+        self.assertEqual(
+            {rental['id'] for rental in rentals},
+            {aluguel_realizado.id, aluguel_recebido.id},
+        )
+        self.assertNotIn(aluguel_de_terceiros.id, {rental['id'] for rental in rentals})
+        self.assertEqual(
+            {rental['ferramenta_nome'] for rental in rentals},
+            {'Serra', 'Furadeira'},
+        )
+        self.assertTrue(all(
+            self.usuario.id in (rental['locatario_id'], rental['locador_id'])
+            for rental in rentals
+        ))
+
 
 class CategoriaAPITest(TestCase):
     def test_listar_categorias_retorna_categorias_ordenaveis_pelo_cliente(self):
