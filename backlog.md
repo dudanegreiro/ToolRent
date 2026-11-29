@@ -180,6 +180,13 @@ Como locador ou locatário autorizado, quero concluir uma reserva entregue e val
 ### US32 — Consultar painel de aluguéis
 Como usuário, quero acompanhar solicitações feitas e recebidas.
 
+**Origem:** RF33, RF39 e RN20.
+**Critério verificável:** a API autenticada retorna somente aluguéis em que o usuário é locatário ou proprietário da ferramenta; a tela separa solicitações realizadas e recebidas, filtra por data de início (todas, próximas ou anteriores) e atualiza ao abrir, pelo botão e pelo gesto de puxar para atualizar. Erros de carregamento são informados e permitem tentar novamente.
+**Evidência automatizada (2026-11-28):** `cd backend && tutorial-env/bin/python manage.py test toolrent --verbosity 1` (23 testes aprovados); `npm test` (58 aprovados, 0 falhas); `npx tsc --noEmit` (sem erros). O endpoint `GET /api/alugueis` sem sessão respondeu HTTP 401; o teste de API autenticada confirma que o usuário recebe somente solicitações em que participa como locatário ou locador.
+**Defeitos identificados:** nenhum nas validações executadas.
+**Necessidade pendente (não é defeito):** teste de utilidade com participante externo ao desenvolvimento. Não foi realizado nesta entrega; portanto, não há observações de participante. Se realizado, apresentar uma tarefa sem explicar a tela antes e registrar observações sem induzir respostas.
+**Mudanças de requisito:** nenhuma identificada durante a implementação; filtros de data e meios de atualização foram confirmados para esta história.
+
 ## EP05 — Negociação, contato e avaliação
 
 ### US33 — Negociar valor
