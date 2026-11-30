@@ -87,6 +87,13 @@ class Foto(models.Model):
 class Negociacao(models.Model):
     data = models.DateTimeField(auto_now_add=True)
     mensagem = models.TextField(max_length=500)
+    tipo = models.CharField(max_length=12, default='MENSAGEM')
+    valor_proposto = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
 
     aluguel = models.ForeignKey(
         Aluguel,
@@ -105,6 +112,9 @@ class Negociacao(models.Model):
         on_delete=models.CASCADE,
         related_name="mensagens_recebidas"
     )
+
+    class Meta:
+        ordering = ('data', 'id')
 
 
 class Avaliacao(models.Model):
@@ -143,4 +153,3 @@ class Localizacao(models.Model):
         on_delete=models.CASCADE,
         related_name="localizacoes"
     )
-

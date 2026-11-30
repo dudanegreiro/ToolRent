@@ -1,4 +1,4 @@
-import { goBackOrHome } from '@/utils/navigation';
+import { goBackOrHome } from '@/shared/navigation';
 import CabecalhoDoPasso from '@/shared/components/CabecalhoDoPasso';
 import { tokens } from '@/shared/theme/tokens';
 import { MaterialCommunityIcons } from '@expo/vector-icons';

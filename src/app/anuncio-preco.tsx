@@ -1,5 +1,8 @@
-import PriceForm, { type CancellationPolicy, type MinimumPeriod } from '@/components/anuncio/PriceForm';
-import { goBackOrHome } from '@/utils/navigation';
+import PriceForm, {
+    type CancellationPolicy,
+    type MinimumPeriod,
+} from '@/features/anuncios/components/PriceForm';
+import { goBackOrHome } from '@/shared/navigation';
 import CabecalhoDoPasso from '@/shared/components/CabecalhoDoPasso';
 import { tokens } from '@/shared/theme/tokens';
 import { MaterialCommunityIcons } from '@expo/vector-icons';

@@ -1,5 +1,5 @@
-import LocationForm from '@/components/anuncio/LocationForm';
-import { goBackOrHome } from '@/utils/navigation';
+import LocationForm from '@/features/anuncios/components/LocationForm';
+import { goBackOrHome } from '@/shared/navigation';
 import CabecalhoDoPasso from '@/shared/components/CabecalhoDoPasso';
 import { tokens } from '@/shared/theme/tokens';
 import { MaterialCommunityIcons } from '@expo/vector-icons';

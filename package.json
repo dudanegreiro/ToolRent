@@ -1,5 +1,5 @@
 {
-  "name": "webmobile",
+  "name": "toolrent",
   "main": "expo-router/entry",
   "version": "1.0.0",
   "dependencies": {
@@ -32,15 +32,16 @@
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "tsx": "^4.23.15",
     "typescript": "~6.0.3"
   },
   "scripts": {
     "start": "expo start",
-    "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "test": "tsx --test \"tests/**/*.test.mjs\""
   },
   "private": true
 }
