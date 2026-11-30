@@ -1,14 +1,45 @@
 from datetime import date
 
 from django.contrib.auth.hashers import check_password, make_password
+from django.conf import settings
+from django.core import signing
+from django.core.signing import BadSignature, SignatureExpired
+import re
+from decimal import Decimal, InvalidOperation
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from ninja import File, NinjaAPI, Schema, UploadedFile
+from ninja.security import HttpBearer
 from ninja.errors import HttpError
 
-from toolrent.models import Categoria, Ferramenta, Foto, Localizacao, Usuario
+from toolrent.models import Aluguel, Categoria, Ferramenta, Foto, Localizacao, Negociacao, Usuario
 
 api = NinjaAPI()
+SESSION_TOKEN_MAX_AGE = 24 * 60 * 60
+SESSION_TOKEN_SALT = 'toolrent.api-session'
+
+
+class UsuarioBearer(HttpBearer):
+	def authenticate(self, request, token):
+		try:
+			dados = signing.loads(
+				token,
+				salt=SESSION_TOKEN_SALT,
+				max_age=SESSION_TOKEN_MAX_AGE,
+			)
+		except (BadSignature, SignatureExpired):
+			return None
+
+		if not isinstance(dados, dict):
+			return None
+		usuario_id = dados.get('usuario_id')
+		if type(usuario_id) is not int:
+			return None
+		return Usuario.objects.filter(id=usuario_id).first()
+
+
+usuario_bearer = UsuarioBearer()
 
 
 class UsuarioInput(Schema):
@@ -28,6 +59,10 @@ class UsuarioOutput(Schema):
 	data_cadastro: date
 
 
+class LoginOutput(UsuarioOutput):
+	token: str
+
+
 class UsuarioUpdateInput(Schema):
 	nome: str = None
 	telefone: str = None
@@ -37,6 +72,15 @@ class UsuarioUpdateInput(Schema):
 class LoginInput(Schema):
 	email: str
 	senha: str
+
+
+class RecuperacaoSenhaInput(Schema):
+	email: str
+
+
+class RedefinirSenhaInput(Schema):
+	token: str
+	nova_senha: str
 
 
 class CategoriaInput(Schema):
@@ -116,6 +160,51 @@ class FotoOutput(Schema):
 	url: str
 
 
+class AluguelInput(Schema):
+	ferramenta_id: int
+	data_inicio: date
+	data_fim: date
+
+
+class AluguelOutput(Schema):
+	id: int
+	ferramenta_id: int
+	data_inicio: date
+	data_fim: date
+	valor_total: float
+
+
+class AluguelResumoOutput(Schema):
+	id: int
+	ferramenta_id: int
+	ferramenta_nome: str
+	data_inicio: date
+	data_fim: date
+	valor_total: float
+	locatario_id: int
+	locador_id: int
+
+
+class NegociacaoInput(Schema):
+	mensagem: str = ''
+	tipo: str = 'MENSAGEM'
+	valor_proposto: float | None = None
+	reenviar_id: int | None = None
+
+
+class NegociacaoOutput(Schema):
+	id: int
+	aluguel_id: int
+	data: str
+	mensagem: str
+	tipo: str
+	valor_proposto: float | None = None
+	usuario_id: int
+	usuario_nome: str
+	destinatario_id: int
+	destinatario_nome: str
+
+
 @api.get('/usuarios', response=list[UsuarioOutput], tags=['Usuários'])
 def listar_usuarios(request):
 	return Usuario.objects.all()
@@ -142,7 +231,10 @@ def atualizar_usuario(request, usuario_id: int, payload: UsuarioUpdateInput):
 		usuario.telefone = telefone
 
 	if payload.senha is not None and payload.senha.strip():
-		usuario.senha = make_password(payload.senha.strip())
+		nova_senha = payload.senha.strip()
+		if len(nova_senha) < 8:
+			raise HttpError(400, 'Use pelo menos 8 caracteres para a nova senha.')
+		usuario.senha = make_password(nova_senha)
 
 	usuario.save()
 	return usuario
@@ -150,10 +242,15 @@ def atualizar_usuario(request, usuario_id: int, payload: UsuarioUpdateInput):
 
 @api.post('/usuarios', response=UsuarioOutput, tags=['Usuários'])
 def criar_usuario(request, payload: UsuarioInput):
+	email = payload.email.strip().lower()
+	if not re.match(r'^[^\s@]+@[^\s@]+\.[^\s@]+$', email):
+		raise HttpError(400, 'Informe um e-mail válido, por exemplo: nome@email.com.')
+	if len(payload.senha.strip()) < 8:
+		raise HttpError(400, 'Use pelo menos 8 caracteres para a senha.')
 	try:
 		return Usuario.objects.create(
 			nome=payload.nome,
-			email=payload.email,
+			email=email,
 			cpf=payload.cpf,
 			senha=make_password(payload.senha),
 			telefone=payload.telefone,
@@ -167,14 +264,73 @@ def criar_usuario(request, payload: UsuarioInput):
 		raise HttpError(400, 'Não foi possível concluir o cadastro. Verifique os dados e tente novamente.')
 
 
-@api.post('/login', response=UsuarioOutput, tags=['Autenticação'])
+@api.post('/login', response=LoginOutput, tags=['Autenticação'])
 def login(request, payload: LoginInput):
-	usuario = Usuario.objects.filter(email=payload.email).first()
+	usuario = Usuario.objects.filter(email=payload.email.strip().lower()).first()
 
 	if usuario is None or not check_password(payload.senha, usuario.senha):
 		raise HttpError(401, 'E-mail ou senha inválidos.')
 
-	return usuario
+	return {
+		'id': usuario.id,
+		'nome': usuario.nome,
+		'email': usuario.email,
+		'cpf': usuario.cpf,
+		'telefone': usuario.telefone,
+		'data_cadastro': usuario.data_cadastro,
+		'token': signing.dumps(
+			{'usuario_id': usuario.id},
+			salt=SESSION_TOKEN_SALT,
+		),
+	}
+
+
+@api.post('/recuperar-senha', tags=['Autenticação'])
+def solicitar_recuperacao_senha(request, payload: RecuperacaoSenhaInput):
+	email = payload.email.strip().lower()
+	if not re.match(r'^[^\s@]+@[^\s@]+\.[^\s@]+$', email):
+		raise HttpError(400, 'Informe um e-mail válido, por exemplo: nome@email.com.')
+
+	usuario = Usuario.objects.filter(email=email).first()
+	if usuario is not None:
+		reset_token = signing.dumps(
+			{'usuario_id': usuario.id, 'email': usuario.email},
+			salt='toolrent.recuperacao-senha',
+		)
+
+	resposta = {'message': 'Se o e-mail estiver cadastrado, enviaremos as orientações de recuperação.'}
+	if usuario is not None and settings.DEBUG:
+		resposta['reset_token'] = reset_token
+	return resposta
+
+
+@api.post('/redefinir-senha', tags=['Autenticação'])
+def redefinir_senha(request, payload: RedefinirSenhaInput):
+	nova_senha = payload.nova_senha.strip()
+	if len(nova_senha) < 8:
+		raise HttpError(400, 'Use pelo menos 8 caracteres para a nova senha.')
+
+	try:
+		dados = signing.loads(
+			payload.token,
+			salt='toolrent.recuperacao-senha',
+			max_age=3600,
+		)
+	except SignatureExpired:
+		raise HttpError(400, 'O link de recuperação expirou. Solicite uma nova redefinição.')
+	except BadSignature:
+		raise HttpError(400, 'O link de recuperação é inválido.')
+
+	usuario = Usuario.objects.filter(
+		id=dados.get('usuario_id'),
+		email=dados.get('email'),
+	).first()
+	if usuario is None:
+		raise HttpError(400, 'Não foi possível redefinir a senha.')
+
+	usuario.senha = make_password(nova_senha)
+	usuario.save(update_fields=['senha'])
+	return {'message': 'Senha redefinida com sucesso. Faça login com a nova senha.'}
 
 
 @api.get('/categorias', response=list[CategoriaOutput], tags=['Categorias'])
@@ -189,7 +345,83 @@ def criar_categoria(request, payload: CategoriaInput):
 
 @api.get('/ferramentas', response=list[FerramentaOutput], tags=['Ferramentas'])
 def listar_ferramentas(request):
-	return [serializar_ferramenta(request, ferramenta) for ferramenta in Ferramenta.objects.select_related('usuario', 'categoria').prefetch_related('fotos')]
+	ferramentas = Ferramenta.objects.select_related('usuario', 'categoria').prefetch_related('fotos')
+
+	texto = request.GET.get('texto', '').strip()
+	categoria_id = request.GET.get('categoria_id', '').strip()
+	disponibilidade = request.GET.get('disponibilidade', '').strip().lower()
+	preco_min = request.GET.get('preco_min', '').strip()
+	preco_max = request.GET.get('preco_max', '').strip()
+	ordenar = request.GET.get('ordenar', 'padrao').strip()
+	excluir_usuario_id = request.GET.get('excluir_usuario_id', '').strip()
+
+	if texto:
+		ferramentas = ferramentas.filter(
+			Q(nome__icontains=texto)
+			| Q(marca__icontains=texto)
+			| Q(modelo__icontains=texto)
+		)
+
+	if categoria_id:
+		try:
+			categoria_id = int(categoria_id)
+		except ValueError:
+			raise HttpError(400, 'Selecione uma categoria válida.')
+		if categoria_id <= 0 or not Categoria.objects.filter(id=categoria_id).exists():
+			raise HttpError(400, 'Selecione uma categoria válida.')
+		ferramentas = ferramentas.filter(categoria_id=categoria_id)
+
+	if disponibilidade:
+		if disponibilidade not in ('true', 'false'):
+			raise HttpError(400, 'Filtro de disponibilidade inválido.')
+		ferramentas = ferramentas.filter(disponibilidade=(disponibilidade == 'true'))
+
+	def validar_preco(valor, nome):
+		if not valor:
+			return None
+		try:
+			preco = Decimal(valor)
+		except InvalidOperation:
+			raise HttpError(400, f'Informe uma faixa de preço válida para {nome}.')
+		if not preco.is_finite() or preco < 0:
+			raise HttpError(400, f'Informe uma faixa de preço válida para {nome}.')
+		return preco
+
+	preco_minimo = validar_preco(preco_min, 'o mínimo')
+	preco_maximo = validar_preco(preco_max, 'o máximo')
+	if preco_minimo is not None and preco_maximo is not None and preco_minimo > preco_maximo:
+		raise HttpError(400, 'A faixa máxima deve ser maior ou igual à mínima.')
+	if preco_minimo is not None:
+		ferramentas = ferramentas.filter(preco_diaria__gte=preco_minimo)
+	if preco_maximo is not None:
+		ferramentas = ferramentas.filter(preco_diaria__lte=preco_maximo)
+
+	if ordenar not in ('padrao', 'menor', 'maior'):
+		raise HttpError(400, 'Selecione uma ordenação válida.')
+	if ordenar == 'menor':
+		ferramentas = ferramentas.order_by('preco_diaria')
+	elif ordenar == 'maior':
+		ferramentas = ferramentas.order_by('-preco_diaria')
+
+	if excluir_usuario_id:
+		try:
+			excluir_usuario_id = int(excluir_usuario_id)
+		except ValueError:
+			raise HttpError(400, 'Usuário inválido.')
+		ferramentas = ferramentas.exclude(usuario_id=excluir_usuario_id)
+
+	return [serializar_ferramenta(request, ferramenta) for ferramenta in ferramentas]
+
+
+@api.get('/minhas-ferramentas', response=list[FerramentaOutput], auth=usuario_bearer, tags=['Ferramentas'])
+def listar_minhas_ferramentas(request):
+	ferramentas = (
+		Ferramenta.objects
+		.filter(usuario=request.auth)
+		.select_related('usuario', 'categoria')
+		.prefetch_related('fotos')
+	)
+	return [serializar_ferramenta(request, ferramenta) for ferramenta in ferramentas]
 
 
 def serializar_ferramenta(request, ferramenta):
@@ -223,6 +455,15 @@ def serializar_ferramenta(request, ferramenta):
 	}
 
 
+@api.get('/ferramentas/{ferramenta_id}', response=FerramentaOutput, tags=['Ferramentas'])
+def obter_ferramenta(request, ferramenta_id: int):
+	ferramenta = get_object_or_404(
+		Ferramenta.objects.select_related('usuario', 'categoria').prefetch_related('fotos'),
+		id=ferramenta_id,
+	)
+	return serializar_ferramenta(request, ferramenta)
+
+
 @api.post('/fotos', response=FotoOutput, tags=['Fotos'])
 def enviar_foto(request, arquivo: UploadedFile = File(...)):
 	foto = Foto.objects.create(arquivo=arquivo)
@@ -231,11 +472,10 @@ def enviar_foto(request, arquivo: UploadedFile = File(...)):
 	return {'id': foto.id, 'url': foto.url}
 
 
-@api.post('/ferramentas', response=FerramentaOutput, tags=['Ferramentas'])
+@api.post('/ferramentas', response=FerramentaOutput, auth=usuario_bearer, tags=['Ferramentas'])
 def criar_ferramenta(request, payload: FerramentaInput):
-	usuario = Usuario.objects.filter(id=payload.usuario_id).first()
-	if usuario is None:
-		raise HttpError(400, 'Usuário não encontrado. Faça login novamente e tente publicar o anúncio.')
+	if payload.usuario_id != request.auth.id:
+		raise HttpError(403, 'Você só pode publicar ferramentas em sua própria conta.')
 
 	categoria = Categoria.objects.filter(id=payload.categoria_id).first()
 	if categoria is None:
@@ -260,7 +500,7 @@ def criar_ferramenta(request, payload: FerramentaInput):
 			entrega=payload.entrega,
 			disponibilidade=payload.disponibilidade,
 			data_cadastro=date.today(),
-			usuario=usuario,
+			usuario=request.auth,
 			categoria=categoria,
 		)
 
@@ -283,9 +523,9 @@ def criar_ferramenta(request, payload: FerramentaInput):
 
 	return serializar_ferramenta(request, ferramenta)
 
-@api.patch('/ferramentas/{ferramenta_id}', response=FerramentaOutput, tags=['Ferramentas'])
+@api.patch('/ferramentas/{ferramenta_id}', response=FerramentaOutput, auth=usuario_bearer, tags=['Ferramentas'])
 def atualizar_ferramenta(request, ferramenta_id: int, payload: FerramentaUpdateInput):
-	ferramenta = get_object_or_404(Ferramenta, id=ferramenta_id)
+	ferramenta = get_object_or_404(Ferramenta, id=ferramenta_id, usuario=request.auth)
 
 	if payload.nome is not None:
 		if not payload.nome.strip():
@@ -345,8 +585,218 @@ def atualizar_ferramenta(request, ferramenta_id: int, payload: FerramentaUpdateI
 	return serializar_ferramenta(request, ferramenta)
 
 
-@api.delete('/ferramentas/{ferramenta_id}', tags=['Ferramentas'])
+@api.post('/alugueis', response=AluguelOutput, auth=usuario_bearer, tags=['Aluguéis'])
+def solicitar_aluguel(request, payload: AluguelInput):
+	with transaction.atomic():
+		ferramenta = get_object_or_404(
+			Ferramenta.objects.select_for_update(),
+			id=payload.ferramenta_id,
+		)
+
+		if payload.data_inicio < date.today():
+			raise HttpError(400, 'A data de início não pode estar no passado.')
+		if payload.data_fim <= payload.data_inicio:
+			raise HttpError(400, 'A data de término deve ser posterior à data de início.')
+		if (payload.data_fim - payload.data_inicio).days < ferramenta.periodo_minimo:
+			raise HttpError(
+				400,
+				f'O período mínimo para esta ferramenta é de {ferramenta.periodo_minimo} dias.',
+			)
+		if not ferramenta.disponibilidade:
+			raise HttpError(400, 'Esta ferramenta não está disponível para aluguel.')
+		if ferramenta.usuario_id == request.auth.id:
+			raise HttpError(400, 'Você não pode solicitar o aluguel do seu próprio anúncio.')
+		if Aluguel.objects.filter(
+			ferramenta=ferramenta,
+			data_inicio__lt=payload.data_fim,
+			data_fim__gt=payload.data_inicio,
+		).exists():
+			raise HttpError(400, 'A ferramenta já possui um aluguel neste período.')
+
+		duracao_dias = (payload.data_fim - payload.data_inicio).days
+		semanas, dias_restantes = divmod(duracao_dias, 7)
+		preco_semanal = ferramenta.preco_semanal or ferramenta.preco_diaria * 7
+		valor_total = semanas * preco_semanal + dias_restantes * ferramenta.preco_diaria
+		aluguel = Aluguel.objects.create(
+			data_inicio=payload.data_inicio,
+			data_fim=payload.data_fim,
+			valor_total=valor_total,
+			ferramenta=ferramenta,
+			locatario=request.auth,
+		)
+	return {
+		'id': aluguel.id,
+		'ferramenta_id': aluguel.ferramenta_id,
+		'data_inicio': aluguel.data_inicio,
+		'data_fim': aluguel.data_fim,
+		'valor_total': aluguel.valor_total,
+	}
+
+
+@api.get('/alugueis', response=list[AluguelResumoOutput], auth=usuario_bearer, tags=['Aluguéis'])
+def listar_meus_alugueis(request):
+	alugueis = Aluguel.objects.filter(
+		Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
+	).select_related(
+		'ferramenta',
+	).order_by(
+		'-data_inicio',
+		'-id',
+	)
+	return [
+		{
+			'id': aluguel.id,
+			'ferramenta_id': aluguel.ferramenta_id,
+			'ferramenta_nome': aluguel.ferramenta.nome,
+			'data_inicio': aluguel.data_inicio,
+			'data_fim': aluguel.data_fim,
+			'valor_total': aluguel.valor_total,
+			'locatario_id': aluguel.locatario_id,
+			'locador_id': aluguel.ferramenta.usuario_id,
+		}
+		for aluguel in alugueis
+	]
+
+
+def serializar_negociacao(negociacao):
+	return {
+		'id': negociacao.id,
+		'aluguel_id': negociacao.aluguel_id,
+		'data': negociacao.data.isoformat(),
+		'mensagem': negociacao.mensagem,
+		'tipo': negociacao.tipo,
+		'valor_proposto': (
+			float(negociacao.valor_proposto)
+			if negociacao.valor_proposto is not None
+			else None
+		),
+		'usuario_id': negociacao.usuario_id,
+		'usuario_nome': negociacao.usuario.nome,
+		'destinatario_id': negociacao.destinatario_id,
+		'destinatario_nome': negociacao.destinatario.nome,
+	}
+
+
+@api.get(
+	'/alugueis/{aluguel_id}/conversa',
+	response=list[NegociacaoOutput],
+	auth=usuario_bearer,
+	tags=['Negociações'],
+)
+def listar_conversa_aluguel(request, aluguel_id: int):
+	aluguel = get_object_or_404(
+		Aluguel.objects.filter(
+			Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
+		),
+		id=aluguel_id,
+	)
+	negociacoes = Negociacao.objects.filter(
+		aluguel=aluguel,
+	).select_related(
+		'usuario',
+		'destinatario',
+	).order_by(
+		'data',
+		'id',
+	)
+	return [serializar_negociacao(negociacao) for negociacao in negociacoes]
+
+
+@api.post(
+	'/alugueis/{aluguel_id}/conversa',
+	response=NegociacaoOutput,
+	auth=usuario_bearer,
+	tags=['Negociações'],
+)
+def enviar_negociacao(request, aluguel_id: int, payload: NegociacaoInput):
+	with transaction.atomic():
+		aluguel = get_object_or_404(
+			Aluguel.objects.select_for_update().select_related(
+				'ferramenta',
+				'locatario',
+				'ferramenta__usuario',
+			).filter(
+				Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
+			),
+			id=aluguel_id,
+		)
+		locador = aluguel.ferramenta.usuario
+		destinatario = (
+			aluguel.locatario
+			if request.auth.id == locador.id
+			else locador
+		)
+
+		if payload.reenviar_id is not None:
+			original = get_object_or_404(
+				Negociacao.objects.select_related('usuario', 'destinatario'),
+				id=payload.reenviar_id,
+				aluguel=aluguel,
+				usuario=request.auth,
+			)
+			negociacao = Negociacao.objects.create(
+				aluguel=aluguel,
+				usuario=request.auth,
+				destinatario=destinatario,
+				mensagem=original.mensagem,
+				tipo=original.tipo,
+				valor_proposto=original.valor_proposto,
+			)
+		else:
+			tipo = payload.tipo.strip().upper()
+			mensagem = payload.mensagem.strip()
+			if tipo not in ('MENSAGEM', 'PROPOSTA'):
+				raise HttpError(400, 'Selecione uma mensagem ou proposta válida.')
+			if len(mensagem) > 500:
+				raise HttpError(400, 'A mensagem deve ter no máximo 500 caracteres.')
+			if tipo == 'MENSAGEM' and not mensagem:
+				raise HttpError(400, 'Escreva uma mensagem antes de enviar.')
+
+			valor_proposto = None
+			if tipo == 'PROPOSTA':
+				try:
+					valor_proposto = Decimal(str(payload.valor_proposto))
+				except (InvalidOperation, TypeError):
+					raise HttpError(400, 'Informe um valor válido para a proposta.')
+				if (
+					not valor_proposto.is_finite()
+					or valor_proposto <= 0
+					or valor_proposto > Decimal('99999999.99')
+				):
+					raise HttpError(400, 'O valor da proposta deve ser maior que zero.')
+				if valor_proposto.quantize(Decimal('0.01')) != valor_proposto:
+					raise HttpError(400, 'A proposta deve ter no máximo duas casas decimais.')
+
+			if Negociacao.objects.filter(
+				aluguel=aluguel,
+				usuario=request.auth,
+				tipo=tipo,
+				mensagem=mensagem,
+				valor_proposto=valor_proposto,
+			).exists():
+				raise HttpError(
+					409,
+					'Este envio já existe nesta conversa. Use a ação explícita de reenviar.',
+				)
+
+			negociacao = Negociacao.objects.create(
+				aluguel=aluguel,
+				usuario=request.auth,
+				destinatario=destinatario,
+				mensagem=mensagem,
+				tipo=tipo,
+				valor_proposto=valor_proposto,
+			)
+
+		negociacao = Negociacao.objects.select_related(
+			'usuario',
+			'destinatario',
+		).get(id=negociacao.id)
+	return serializar_negociacao(negociacao)
+
+
+@api.delete('/ferramentas/{ferramenta_id}', auth=usuario_bearer, tags=['Ferramentas'])
 def excluir_ferramenta(request, ferramenta_id: int):
-	ferramenta = get_object_or_404(Ferramenta, id=ferramenta_id)
+	ferramenta = get_object_or_404(Ferramenta, id=ferramenta_id, usuario=request.auth)
 	ferramenta.delete()
 	return {'sucesso': True}
