@@ -3,6 +3,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
+    KeyboardAvoidingView,
+    Platform,
     SafeAreaView,
     ScrollView,
     StyleSheet,
@@ -149,25 +151,34 @@ export default function ConversaAluguelScreen() {
                 </TouchableOpacity>
             </View>
 
-            {carregando ? (
-                <View style={styles.state}>
-                    <ActivityIndicator size="large" color="#E85D04" />
-                    <Text style={styles.stateText}>Carregando conversa...</Text>
-                </View>
-            ) : erro ? (
-                <View style={styles.state}>
-                    <Text style={styles.errorText}>{erro}</Text>
-                    <TouchableOpacity
-                        style={styles.secondaryButton}
-                        onPress={() => setTentativa((atual) => atual + 1)}
-                        accessibilityRole="button"
+            <KeyboardAvoidingView
+                style={styles.keyboardView}
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
+            >
+                {carregando ? (
+                    <View style={styles.state}>
+                        <ActivityIndicator size="large" color="#E85D04" />
+                        <Text style={styles.stateText}>Carregando conversa...</Text>
+                    </View>
+                ) : erro ? (
+                    <View style={styles.state}>
+                        <Text style={styles.errorText}>{erro}</Text>
+                        <TouchableOpacity
+                            style={styles.secondaryButton}
+                            onPress={() => setTentativa((atual) => atual + 1)}
+                            accessibilityRole="button"
+                        >
+                            <Text style={styles.secondaryButtonText}>Tentar novamente</Text>
+                        </TouchableOpacity>
+                    </View>
+                ) : (
+                    <>
+                    <ScrollView
+                        contentContainerStyle={styles.messageList}
+                        keyboardShouldPersistTaps="handled"
+                        automaticallyAdjustKeyboardInsets
                     >
-                        <Text style={styles.secondaryButtonText}>Tentar novamente</Text>
-                    </TouchableOpacity>
-                </View>
-            ) : (
-                <>
-                    <ScrollView contentContainerStyle={styles.messageList}>
                         {mensagens.length === 0 ? (
                             <View style={styles.emptyState}>
                                 <MaterialCommunityIcons name="message-outline" size={42} color="#E85D04" />
@@ -308,8 +319,9 @@ export default function ConversaAluguelScreen() {
                             )}
                         </TouchableOpacity>
                     </View>
-                </>
-            )}
+                    </>
+                )}
+            </KeyboardAvoidingView>
         </SafeAreaView>
     );
 }
@@ -317,6 +329,9 @@ export default function ConversaAluguelScreen() {
 const styles = StyleSheet.create({
     container: {
         backgroundColor: '#F5F7FA',
+        flex: 1,
+    },
+    keyboardView: {
         flex: 1,
     },
     header: {
@@ -354,12 +369,12 @@ const styles = StyleSheet.create({
         flexGrow: 1,
         gap: 10,
         padding: 16,
-        paddingBottom: 24,
+        paddingBottom: 32,
     },
     messageCard: {
         borderRadius: 14,
         borderWidth: 1,
-        maxWidth: '90%',
+        maxWidth: '94%',
         padding: 14,
     },
     ownMessage: {
@@ -387,6 +402,7 @@ const styles = StyleSheet.create({
         color: '#374151',
         lineHeight: 21,
         marginTop: 6,
+        maxWidth: 520,
     },
     timestamp: {
         color: '#6B7280',
