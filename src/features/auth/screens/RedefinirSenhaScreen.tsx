@@ -73,7 +73,7 @@ export default function RedefinirSenhaScreen() {
             <Text style={styles.label}>Código de recuperação</Text>
             <TextInput
               style={styles.input}
-              placeholder="Cole o código recebido"
+              placeholder="Cole o código recebido por e-mail"
               value={token}
               onChangeText={setToken}
               autoCapitalize="none"

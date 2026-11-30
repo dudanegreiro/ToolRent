@@ -254,6 +254,63 @@ class FerramentaUpdateAPITest(TestCase):
         ids = [item['id'] for item in response.json()]
         self.assertEqual(ids, [segunda.id])
 
+    def test_listar_ferramentas_busca_descricao_e_combina_filtros_de_localizacao(self):
+        self.ferramenta.descricao = 'Ferramenta para concreto'
+        self.ferramenta.save(update_fields=['descricao'])
+        Localizacao.objects.create(
+            ferramenta=self.ferramenta,
+            endereco='Rua 1',
+            bairro='Centro',
+            cidade='Palmas',
+        )
+        ferramenta_de_outra_cidade = Ferramenta.objects.create(
+            nome='Furadeira',
+            marca='Bosch',
+            modelo='GSR',
+            estado_conservacao='Novo',
+            descricao='Ferramenta para concreto',
+            itens_inclusos='Broca',
+            preco_diaria=45,
+            preco_semanal=250,
+            periodo_minimo=1,
+            disponibilidade=True,
+            data_cadastro='2024-01-01',
+            usuario=self.outro_usuario,
+            categoria=self.categoria,
+        )
+        Localizacao.objects.create(
+            ferramenta=ferramenta_de_outra_cidade,
+            endereco='Rua 2',
+            bairro='Centro',
+            cidade='Gurupi',
+        )
+
+        response = self.client.get(
+            '/api/ferramentas',
+            {
+                'texto': 'concreto',
+                'categoria_id': self.categoria.id,
+                'disponibilidade': 'true',
+                'preco_min': '40',
+                'preco_max': '60',
+                'cidade': 'pal',
+                'bairro': 'cent',
+                'ordenar': 'menor',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item['id'] for item in response.json()], [self.ferramenta.id])
+        self.assertEqual(response.json()[0]['cidade'], 'Palmas')
+        self.assertEqual(response.json()[0]['bairro'], 'Centro')
+
+    def test_listar_ferramentas_rejeita_parametros_de_localizacao_longos(self):
+        cidade_longa = self.client.get('/api/ferramentas', {'cidade': 'x' * 101})
+        busca_longa = self.client.get('/api/ferramentas', {'texto': 'x' * 201})
+
+        self.assertEqual(cidade_longa.status_code, 400)
+        self.assertEqual(busca_longa.status_code, 400)
+
     def test_listar_ferramentas_rejeita_faixa_invalida(self):
         response = self.client.get(
             '/api/ferramentas',

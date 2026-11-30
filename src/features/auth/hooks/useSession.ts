@@ -1,5 +1,5 @@
 import { useContext } from 'react';
-import { SessionContext } from './SessionContext';
+import { SessionContext } from '../context/SessionContext';
 
 export function useSession() {
   const context = useContext(SessionContext);

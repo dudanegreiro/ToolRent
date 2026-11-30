@@ -4,7 +4,7 @@ import {
   type ProfileField,
 } from '@/features/auth/domain/profileValidation';
 import { atualizarPerfil } from '@/features/auth/services/profileService';
-import { useSession } from '@/features/auth/useSession';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { BottomNavBar, type NavigationItem } from '@/shared/components';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Href, useRouter } from 'expo-router';

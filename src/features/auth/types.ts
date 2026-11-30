@@ -40,7 +40,6 @@ export type SolicitarRedefinicaoPayload = {
 
 export type SolicitarRedefinicaoResponse = {
     message: string;
-    reset_token?: string;
 };
 
 export type RedefinirSenhaPayload = {

@@ -13,10 +13,13 @@ const ferramentas = [
         nome: 'Furadeira de Impacto',
         marca: 'Bosch',
         modelo: 'GSB',
+        descricao: 'Indicada para concreto e alvenaria',
         preco_diaria: 50,
         disponibilidade: true,
         usuario_id: 1,
         categoria_id: 2,
+        cidade: 'Palmas',
+        bairro: 'Centro',
     },
     {
         id: 2,
@@ -27,6 +30,8 @@ const ferramentas = [
         disponibilidade: false,
         usuario_id: 2,
         categoria_id: 3,
+        cidade: 'Gurupi',
+        bairro: 'Norte',
     },
     {
         id: 3,
@@ -37,6 +42,8 @@ const ferramentas = [
         disponibilidade: true,
         usuario_id: 3,
         categoria_id: 2,
+        cidade: 'Palmas',
+        bairro: 'Plano Diretor',
     },
 ];
 
@@ -51,6 +58,21 @@ test('busca texto ignora maiusculas e considera nome, marca e modelo', () => {
     });
 
     assert.deepEqual(resultado.map((item) => item.id), [1, 3]);
+});
+
+test('busca texto também considera descrição e aplica cidade e bairro', () => {
+    const resultado = exploreFerramentas(ferramentas, 99, {
+        searchText: 'CONCRETO',
+        categoryId: null,
+        onlyAvailable: false,
+        minPrice: null,
+        maxPrice: null,
+        sortOrder: 'padrao',
+        city: 'pal',
+        neighborhood: 'cent',
+    });
+
+    assert.deepEqual(resultado.map((item) => item.id), [1]);
 });
 
 test('combina categoria, preco e disponibilidade', () => {
@@ -136,6 +158,27 @@ test('rejeita categoria e ordenacao invalidas', () => {
         maxPrice: null,
         sortOrder: 'desconhecida',
     }), { message: 'Selecione uma ordenação válida.' });
+});
+
+test('rejeita busca e localizacao acima dos limites da API', () => {
+    assert.throws(() => validateExploreFilters({
+        searchText: 'x'.repeat(201),
+        categoryId: null,
+        onlyAvailable: false,
+        minPrice: null,
+        maxPrice: null,
+        sortOrder: 'padrao',
+    }), { message: 'A busca deve ter no máximo 200 caracteres.' });
+
+    assert.throws(() => validateExploreFilters({
+        searchText: '',
+        categoryId: null,
+        onlyAvailable: false,
+        minPrice: null,
+        maxPrice: null,
+        sortOrder: 'padrao',
+        city: 'x'.repeat(101),
+    }), { message: 'Cidade e bairro devem ter no máximo 100 caracteres.' });
 });
 
 test('exclui os anuncios do proprio usuario', () => {

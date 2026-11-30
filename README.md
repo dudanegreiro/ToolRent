@@ -30,13 +30,14 @@ Marcamos aqui o que já está funcionando no app.
 * [x] Upload de fotos das ferramentas
 * [x] Preço por dia, com preço semanal calculado automaticamente (10% de desconto)
 * [x] Política de cancelamento, caução e período mínimo
-* [x] Busca de ferramentas pelo nome, marca ou modelo
+* [x] Busca de ferramentas pelo nome, marca, modelo, descrição ou itens inclusos
 * [x] Filtro por categoria
 * [x] Filtro por faixa de preço
 * [x] Filtro de ferramentas disponíveis
+* [x] Filtro por cidade e bairro no servidor
+* [x] Recuperação de senha por código temporário enviado por e-mail
 * [x] Tela de detalhes da ferramenta
 * [x] "Meus anúncios", com edição e exclusão do anúncio
-* [ ] Filtro por localização
 * [ ] Diferenciação entre locador e locatário
 * [ ] Solicitação e reserva de aluguel
 * [ ] Cálculo do valor do aluguel pela quantidade de dias

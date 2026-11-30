@@ -41,12 +41,6 @@ export default function RecuperarSenhaScreen() {
     try {
       const resposta = await authHttp.solicitarRedefinicao({ email: emailLimpo });
       setMensagem(resposta.message);
-      if (resposta.reset_token) {
-        router.push({
-          pathname: '/redefinir-senha',
-          params: { token: resposta.reset_token },
-        });
-      }
     } catch (error) {
       setErro(error instanceof Error ? error.message : 'Não foi possível solicitar a recuperação.');
     } finally {
@@ -64,7 +58,9 @@ export default function RecuperarSenhaScreen() {
           <LogoSection />
           <View style={styles.card}>
             <Text style={styles.title}>RECUPERAR SENHA</Text>
-            <Text style={styles.subtitle}>Informe o e-mail associado à sua conta.</Text>
+            <Text style={styles.subtitle}>
+              Informe seu e-mail. Se houver uma conta associada, enviaremos um código válido por uma hora.
+            </Text>
 
             <Text style={styles.label}>E-mail</Text>
             <TextInput
@@ -99,8 +95,14 @@ export default function RecuperarSenhaScreen() {
               </TouchableOpacity>
             </Link>
 
-            <TouchableOpacity style={styles.resetLink} onPress={() => router.push('/redefinir-senha')}>
-              <Text style={styles.resetText}>Já tenho o código de redefinição</Text>
+            <TouchableOpacity
+              style={styles.resetLink}
+              onPress={() => router.push('/redefinir-senha')}
+              accessibilityRole="button"
+            >
+              <Text style={styles.resetText}>
+                {mensagem ? 'Inserir o código recebido por e-mail' : 'Já tenho o código de redefinição'}
+              </Text>
             </TouchableOpacity>
           </View>
         </View>

@@ -18,6 +18,8 @@ export const ferramentaHttp: FerramentaRepository = {
         if (filtros.disponibilidade) params.set('disponibilidade', 'true');
         if (filtros.preco_min !== undefined) params.set('preco_min', String(filtros.preco_min));
         if (filtros.preco_max !== undefined) params.set('preco_max', String(filtros.preco_max));
+        if (filtros.cidade?.trim()) params.set('cidade', filtros.cidade.trim());
+        if (filtros.bairro?.trim()) params.set('bairro', filtros.bairro.trim());
         if (filtros.ordenar && filtros.ordenar !== 'padrao') params.set('ordenar', filtros.ordenar);
         if (filtros.excluir_usuario_id !== undefined) {
             params.set('excluir_usuario_id', String(filtros.excluir_usuario_id));

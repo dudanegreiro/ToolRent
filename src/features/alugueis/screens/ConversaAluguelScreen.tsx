@@ -11,7 +11,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { useSession } from '@/features/auth/useSession';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { formatarMoeda } from '@/shared/formatacao';
 import { goBackOrHome } from '@/shared/navigation';
 import { conversaHttp } from '@/features/alugueis/api/conversaHttp';

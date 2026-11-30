@@ -17,7 +17,7 @@ export type SessionContextValue = {
 
 export const SessionContext = createContext<SessionContextValue | undefined>(undefined);
 
-function getErrorMessage(error: unknown, fallback: string) {
+function getErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 

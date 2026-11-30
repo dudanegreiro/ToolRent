@@ -1,7 +1,7 @@
 import { Redirect, Stack, useSegments } from 'expo-router';
 import { ActivityIndicator, SafeAreaView, StyleSheet, Text, TouchableOpacity } from 'react-native';
-import { SessionProvider } from '@/features/auth/SessionContext';
-import { useSession } from '@/features/auth/useSession';
+import { SessionProvider } from '@/features/auth/context/SessionContext';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { shouldRedirectToLogin } from '@/features/auth/domain/sessionPolicy';
 import { isSessionExpired } from '@/shared/sessionPolicy';
 

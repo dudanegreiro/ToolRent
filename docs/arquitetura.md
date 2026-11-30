@@ -11,7 +11,9 @@ src/
 │   ├── auth/             # Login, cadastro e dados do usuário
 │   │   ├── api/          # Implementação HTTP (chama o backend)
 │   │   ├── components/
+│   │   ├── context/      # Sessão compartilhada pela feature de autenticação
 │   │   ├── domain/       # Validação do perfil e política de acesso às rotas
+│   │   ├── hooks/        # Acesso tipado ao contexto de sessão
 │   │   ├── screens/     # Inclui a tela de edição do perfil
 │   │   ├── services/    # Contratos e regras que usam os repositórios
 │   │   └── types.ts
@@ -43,14 +45,14 @@ src/
 ## Regras de dependência
 
 1. **`src/app/` só tem rotas.** Cada arquivo tem uma linha, por exemplo `export { default } from '@/features/auth/screens/LoginScreen';`. A exceção é `_layout.tsx` e `index.tsx`, que são arquivos especiais do Expo Router.
-2. **`domain/` e `services/` não importam React, Expo nem nenhuma biblioteca.** Eles também não importam `api/`, `screens/`, `components/`, `shared/http`, `shared/session` nem `shared/navigation`, porque esses usam `react-native` por dentro. Assim dá para testar com `node --test` sem abrir o app.
+2. **As telas e componentes são a camada de apresentação; domínio e serviços contêm regras e contratos; tipos ficam na base dessas camadas.** `domain/` e `services/` não importam React, Expo nem bibliotecas externas. Eles também não importam `api/`, `screens/`, `components/`, `shared/http`, `shared/session` nem `shared/navigation`, porque esses usam `react-native` por dentro. Assim dá para testar com `node --test` sem abrir o app.
 3. **`shared/` não importa nada de `features/`.** O `shared` é a base e as features usam ele, nunca o contrário.
 4. **Não pode ter dependência circular entre features.** Hoje as dependências são estas:
    - `anuncios` usa `ferramentas`, porque o anúncio cria uma ferramenta, e `auth`, para usar a sessão nas telas privadas.
    - `ferramentas` usa `auth` para consultar a sessão; a edição do perfil pertence a `auth`.
    - `auth` não usa nenhuma outra feature.
 5. **Os imports usam o alias `@/`**, que aponta para `src/`. A única exceção está explicada na tabela de decisões abaixo.
-6. **A sessão protege rotas e operações privadas.** O layout raiz exige sessão local não expirada para perfil, anúncios, aluguéis, conversa do aluguel e etapas de publicação. O login recebe um token assinado de 24 horas, enviado pelo `shared/http.ts`; a API usa a identidade do token para consultar e atualizar o próprio perfil, criar e editar ferramentas próprias, e autoriza a conversa apenas aos participantes do aluguel. Anúncios com aluguéis não podem ser excluídos.
+6. **A sessão protege rotas e operações privadas.** O contexto em `features/auth/context/` fornece o estado da sessão e `features/auth/hooks/` expõe seu acesso tipado. O layout raiz exige sessão local não expirada para perfil, anúncios, aluguéis, conversa do aluguel e etapas de publicação. O login recebe um token assinado de 24 horas, enviado pelo `shared/http.ts`; a API usa a identidade do token para consultar e atualizar o próprio perfil, criar e editar ferramentas próprias, e autoriza a conversa apenas aos participantes do aluguel. Anúncios com aluguéis não podem ser excluídos.
 
 Essas regras são conferidas automaticamente pelo arquivo `tests/arquitetura.test.mjs`. Se alguém quebrar uma regra, o `npm test` falha e mostra qual arquivo está errado.
 

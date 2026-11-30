@@ -7,9 +7,19 @@ export type ExploreFilters = {
     minPrice: number | null;
     maxPrice: number | null;
     sortOrder: 'padrao' | 'menor' | 'maior';
+    city?: string;
+    neighborhood?: string;
 };
 
 export function validateExploreFilters(filters: ExploreFilters): void {
+    if (filters.searchText.trim().length > 200) {
+        throw new Error('A busca deve ter no máximo 200 caracteres.');
+    }
+
+    if ((filters.city?.trim().length ?? 0) > 100 || (filters.neighborhood?.trim().length ?? 0) > 100) {
+        throw new Error('Cidade e bairro devem ter no máximo 100 caracteres.');
+    }
+
     if (filters.categoryId !== null && (!Number.isInteger(filters.categoryId) || filters.categoryId <= 0)) {
         throw new Error('Selecione uma categoria válida.');
     }
@@ -52,12 +62,17 @@ export function exploreFerramentas(
     validateExploreFilters(filters);
 
     const normalizedSearch = filters.searchText.trim().toLowerCase();
+    const normalizedCity = filters.city?.trim().toLowerCase() ?? '';
+    const normalizedNeighborhood = filters.neighborhood?.trim().toLowerCase() ?? '';
     const othersTools = tools.filter((tool) => {
         const isOtherUser = String(tool.usuario_id) !== String(usuarioId ?? '');
         const matchesCategory = filters.categoryId === null || tool.categoria_id === filters.categoryId;
         const matchesAvailability = !filters.onlyAvailable || tool.disponibilidade;
-        const haystack = `${tool.nome} ${tool.marca} ${tool.modelo}`.toLowerCase();
+        const haystack = `${tool.nome} ${tool.marca} ${tool.modelo} ${tool.descricao ?? ''} ${tool.itens_inclusos ?? ''}`.toLowerCase();
         const matchesSearch = !normalizedSearch || haystack.includes(normalizedSearch);
+        const matchesCity = !normalizedCity || (tool.cidade ?? '').toLowerCase().includes(normalizedCity);
+        const matchesNeighborhood = !normalizedNeighborhood
+            || (tool.bairro ?? '').toLowerCase().includes(normalizedNeighborhood);
         const priceValue = Number(tool.preco_diaria);
         const matchesMinPrice = filters.minPrice === null || priceValue >= filters.minPrice;
         const matchesMaxPrice = filters.maxPrice === null || priceValue <= filters.maxPrice;
@@ -66,6 +81,8 @@ export function exploreFerramentas(
             && matchesCategory
             && matchesAvailability
             && matchesSearch
+            && matchesCity
+            && matchesNeighborhood
             && matchesMinPrice
             && matchesMaxPrice;
     });

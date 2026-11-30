@@ -8,7 +8,7 @@ import {
     type ExploreFilters,
 } from '@/features/ferramentas/domain/exploracao';
 import type { Ferramenta } from '@/features/ferramentas/types';
-import { useSession } from '@/features/auth/useSession';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Href, usePathname, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -37,6 +37,8 @@ export default function Home() {
     const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
     const [showOnlyAvailable, setShowOnlyAvailable] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
+    const [city, setCity] = useState('');
+    const [neighborhood, setNeighborhood] = useState('');
     const [minPrice, setMinPrice] = useState('');
     const [maxPrice, setMaxPrice] = useState('');
     const [sortOrder, setSortOrder] = useState<'padrao' | 'menor' | 'maior'>('padrao');
@@ -87,6 +89,8 @@ export default function Home() {
                     minPrice: parsePriceFilter(minPrice),
                     maxPrice: parsePriceFilter(maxPrice),
                     sortOrder,
+                    city,
+                    neighborhood,
                 };
                 validateExploreFilters(filters);
 
@@ -96,6 +100,8 @@ export default function Home() {
                     disponibilidade: filters.onlyAvailable,
                     preco_min: filters.minPrice ?? undefined,
                     preco_max: filters.maxPrice ?? undefined,
+                    cidade: filters.city,
+                    bairro: filters.neighborhood,
                     ordenar: filters.sortOrder,
                     excluir_usuario_id: usuarioId,
                 });
@@ -113,6 +119,8 @@ export default function Home() {
                     || message.includes('preço')
                     || message.includes('categoria')
                     || message.includes('ordenação')
+                    || message.includes('Cidade')
+                    || message.includes('busca')
                 ) {
                     setPriceRangeError(message);
                     setExploreTools([]);
@@ -125,7 +133,18 @@ export default function Home() {
         };
 
         void loadExploreTools();
-    }, [activeItem, usuarioId, selectedCategoryId, showOnlyAvailable, searchTerm, minPrice, maxPrice, sortOrder]);
+    }, [
+        activeItem,
+        usuarioId,
+        selectedCategoryId,
+        showOnlyAvailable,
+        searchTerm,
+        city,
+        neighborhood,
+        minPrice,
+        maxPrice,
+        sortOrder,
+    ]);
 
     const handleNavigation = (item: NavigationItem) => {
         if (item === 'Anunciar') {
@@ -170,6 +189,8 @@ export default function Home() {
         setSelectedCategoryId(null);
         setShowOnlyAvailable(false);
         setSearchTerm('');
+        setCity('');
+        setNeighborhood('');
         setMinPrice('');
         setMaxPrice('');
         setSortOrder('padrao');
@@ -348,6 +369,30 @@ export default function Home() {
 
                             <View style={styles.priceFiltersRow}>
                                 <View style={styles.priceInputWrap}>
+                                    <Text style={styles.fieldLabel}>Cidade</Text>
+                                    <TextInput
+                                        value={city}
+                                        onChangeText={setCity}
+                                        placeholder="Ex.: Palmas"
+                                        style={styles.priceInput}
+                                        autoCapitalize="words"
+                                    />
+                                </View>
+
+                                <View style={styles.priceInputWrap}>
+                                    <Text style={styles.fieldLabel}>Bairro</Text>
+                                    <TextInput
+                                        value={neighborhood}
+                                        onChangeText={setNeighborhood}
+                                        placeholder="Ex.: Centro"
+                                        style={styles.priceInput}
+                                        autoCapitalize="words"
+                                    />
+                                </View>
+                            </View>
+
+                            <View style={styles.priceFiltersRow}>
+                                <View style={styles.priceInputWrap}>
                                     <Text style={styles.fieldLabel}>Min.</Text>
                                     <TextInput
                                         value={minPrice}
@@ -432,12 +477,12 @@ export default function Home() {
                             <View style={styles.emptyState}>
                                 <MaterialCommunityIcons name="tools" size={54} color="#E85D04" />
                                 <Text style={styles.emptyTitle}>
-                                    {searchTerm || selectedCategoryId !== null || showOnlyAvailable || minPrice || maxPrice
+                                    {searchTerm || city || neighborhood || selectedCategoryId !== null || showOnlyAvailable || minPrice || maxPrice
                                         ? 'Nenhum anúncio encontrado com os filtros atuais.'
                                         : 'Ainda não há anúncios de outros usuários'}
                                 </Text>
                                 <Text style={styles.emptySubtitle}>
-                                    {searchTerm || selectedCategoryId !== null || showOnlyAvailable || minPrice || maxPrice
+                                    {searchTerm || city || neighborhood || selectedCategoryId !== null || showOnlyAvailable || minPrice || maxPrice
                                         ? 'Tente limpar filtros ou ajustar a faixa de preço.'
                                         : 'Quando alguém publicar uma ferramenta, ela aparecerá aqui.'}
                                 </Text>

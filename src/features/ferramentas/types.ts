@@ -30,6 +30,8 @@ export type Ferramenta = {
     data_cadastro: string;
     usuario_id: number;
     categoria_id: number;
+    cidade?: string;
+    bairro?: string;
     fotos: Foto[];
 };
 

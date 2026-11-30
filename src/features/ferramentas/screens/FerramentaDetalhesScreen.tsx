@@ -1,7 +1,7 @@
 import { descreverPolitica } from '@/features/ferramentas/domain/politicaCancelamento';
 import { ferramentaHttp } from '@/features/ferramentas/api/ferramentaHttp';
 import { goBackOrHome } from '@/shared/navigation';
-import { useSession } from '@/features/auth/useSession';
+import { useSession } from '@/features/auth/hooks/useSession';
 import type { Ferramenta } from '@/features/ferramentas/types';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Href, useLocalSearchParams, useRouter } from 'expo-router';

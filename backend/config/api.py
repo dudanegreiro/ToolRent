@@ -1,12 +1,15 @@
 from datetime import date, datetime
+import binascii
+import logging
+import smtplib
 
-from django.contrib.auth.hashers import check_password, make_password
 from django.conf import settings
-from django.core import signing
-from django.core.signing import BadSignature, SignatureExpired
-import re
-from decimal import Decimal, InvalidOperation
+from django.contrib.auth.hashers import check_password, make_password
 from django.db import IntegrityError, transaction
+from django.core.mail import send_mail
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
+from decimal import Decimal, InvalidOperation
 from django.db.models import Q
 from django.db.models import ProtectedError
 from django.shortcuts import get_object_or_404
@@ -15,6 +18,7 @@ from ninja.errors import HttpError
 
 from toolrent.auth import TokenAuth, criar_token
 from toolrent.models import Aluguel, Categoria, Ferramenta, Foto, Localizacao, Negociacao, Usuario
+from toolrent.password_reset import password_reset_token_generator
 from toolrent.validacoes import (
 	RegraViolada,
 	normalizar_cpf,
@@ -29,6 +33,7 @@ from toolrent.validacoes import (
 api = NinjaAPI()
 usuario_bearer = TokenAuth()
 HASH_FALSO = make_password('senha-inexistente')
+logger = logging.getLogger(__name__)
 
 
 @api.exception_handler(RegraViolada)
@@ -151,6 +156,8 @@ class FerramentaOutput(Schema):
 	data_cadastro: date
 	usuario_id: int
 	categoria_id: int
+	cidade: str = ''
+	bairro: str = ''
 	fotos: list['FotoOutput']
 
 
@@ -287,49 +294,55 @@ def login(request, payload: LoginInput):
 
 @api.post('/recuperar-senha', tags=['Autenticação'])
 def solicitar_recuperacao_senha(request, payload: RecuperacaoSenhaInput):
-	email = payload.email.strip().lower()
-	if not re.match(r'^[^\s@]+@[^\s@]+\.[^\s@]+$', email):
+	try:
+		email = validar_email(payload.email)
+	except RegraViolada:
 		raise HttpError(400, 'Informe um e-mail válido, por exemplo: nome@email.com.')
-
-	usuario = Usuario.objects.filter(email=email).first()
+	usuario = Usuario.objects.filter(email__iexact=email).first()
 	if usuario is not None:
-		reset_token = signing.dumps(
-			{'usuario_id': usuario.id, 'email': usuario.email},
-			salt='toolrent.recuperacao-senha',
-		)
+		uid = urlsafe_base64_encode(force_bytes(usuario.pk))
+		token = password_reset_token_generator.make_token(usuario)
+		codigo = f'{uid}:{token}'
+		validade_minutos = max(1, (settings.PASSWORD_RESET_TIMEOUT + 59) // 60)
+		try:
+			enviado = send_mail(
+				'Recuperação de senha do ToolRent',
+				(
+					'Recebemos uma solicitação para redefinir sua senha do ToolRent.\n\n'
+					f'Código de recuperação: {codigo}\n\n'
+					f'Este código expira em {validade_minutos} minutos e só pode ser usado uma vez. '
+					'Se você não solicitou a recuperação, ignore esta mensagem.'
+				),
+				None,
+				[usuario.email],
+			)
+		except (OSError, smtplib.SMTPException):
+			logger.exception('Não foi possível enviar o e-mail de recuperação de senha.')
+		else:
+			if not enviado:
+				logger.error('O backend de e-mail não aceitou o envio da recuperação de senha.')
 
-	resposta = {'message': 'Se o e-mail estiver cadastrado, enviaremos as orientações de recuperação.'}
-	if usuario is not None and settings.DEBUG:
-		resposta['reset_token'] = reset_token
-	return resposta
+	return {
+		'message': 'Se o e-mail estiver cadastrado, enviaremos as instruções de recuperação.'
+	}
 
 
 @api.post('/redefinir-senha', tags=['Autenticação'])
 def redefinir_senha(request, payload: RedefinirSenhaInput):
-	nova_senha = payload.nova_senha.strip()
-	if len(nova_senha) < 8:
-		raise HttpError(400, 'Use pelo menos 8 caracteres para a nova senha.')
-
+	nova_senha = validar_senha(payload.nova_senha)
 	try:
-		dados = signing.loads(
-			payload.token,
-			salt='toolrent.recuperacao-senha',
-			max_age=3600,
-		)
-	except SignatureExpired:
-		raise HttpError(400, 'O link de recuperação expirou. Solicite uma nova redefinição.')
-	except BadSignature:
-		raise HttpError(400, 'O link de recuperação é inválido.')
+		uid, token = payload.token.strip().split(':', 1)
+		usuario_id = force_str(urlsafe_base64_decode(uid))
+	except (binascii.Error, TypeError, ValueError):
+		raise HttpError(400, 'O código de recuperação é inválido ou expirou.')
 
-	usuario = Usuario.objects.filter(
-		id=dados.get('usuario_id'),
-		email=dados.get('email'),
-	).first()
-	if usuario is None:
-		raise HttpError(400, 'Não foi possível redefinir a senha.')
+	with transaction.atomic():
+		usuario = Usuario.objects.select_for_update().filter(pk=usuario_id).first()
+		if usuario is None or not password_reset_token_generator.check_token(usuario, token):
+			raise HttpError(400, 'O código de recuperação é inválido ou expirou.')
 
-	usuario.senha = make_password(nova_senha)
-	usuario.save(update_fields=['senha'])
+		usuario.senha = make_password(nova_senha)
+		usuario.save(update_fields=['senha'])
 	return {'message': 'Senha redefinida com sucesso. Faça login com a nova senha.'}
 
 
@@ -345,7 +358,11 @@ def criar_categoria(request, payload: CategoriaInput):
 
 @api.get('/ferramentas', response=list[FerramentaOutput], tags=['Ferramentas'])
 def listar_ferramentas(request):
-	ferramentas = Ferramenta.objects.select_related('usuario', 'categoria').prefetch_related('fotos')
+	ferramentas = (
+		Ferramenta.objects
+		.select_related('usuario', 'categoria', 'localizacao')
+		.prefetch_related('fotos')
+	)
 
 	texto = request.GET.get('texto', '').strip()
 	categoria_id = request.GET.get('categoria_id', '').strip()
@@ -354,12 +371,21 @@ def listar_ferramentas(request):
 	preco_max = request.GET.get('preco_max', '').strip()
 	ordenar = request.GET.get('ordenar', 'padrao').strip()
 	excluir_usuario_id = request.GET.get('excluir_usuario_id', '').strip()
+	cidade = request.GET.get('cidade', '').strip()
+	bairro = request.GET.get('bairro', '').strip()
+
+	if len(texto) > 200:
+		raise HttpError(400, 'A busca deve ter no máximo 200 caracteres.')
+	if len(cidade) > 100 or len(bairro) > 100:
+		raise HttpError(400, 'Cidade e bairro devem ter no máximo 100 caracteres.')
 
 	if texto:
 		ferramentas = ferramentas.filter(
 			Q(nome__icontains=texto)
 			| Q(marca__icontains=texto)
 			| Q(modelo__icontains=texto)
+			| Q(descricao__icontains=texto)
+			| Q(itens_inclusos__icontains=texto)
 		)
 
 	if categoria_id:
@@ -375,6 +401,11 @@ def listar_ferramentas(request):
 		if disponibilidade not in ('true', 'false'):
 			raise HttpError(400, 'Filtro de disponibilidade inválido.')
 		ferramentas = ferramentas.filter(disponibilidade=(disponibilidade == 'true'))
+
+	if cidade:
+		ferramentas = ferramentas.filter(localizacao__cidade__icontains=cidade)
+	if bairro:
+		ferramentas = ferramentas.filter(localizacao__bairro__icontains=bairro)
 
 	def validar_preco(valor, nome):
 		if not valor:
@@ -408,6 +439,8 @@ def listar_ferramentas(request):
 			excluir_usuario_id = int(excluir_usuario_id)
 		except ValueError:
 			raise HttpError(400, 'Usuário inválido.')
+		if excluir_usuario_id <= 0:
+			raise HttpError(400, 'Usuário inválido.')
 		ferramentas = ferramentas.exclude(usuario_id=excluir_usuario_id)
 
 	return [serializar_ferramenta(request, ferramenta) for ferramenta in ferramentas]
@@ -418,13 +451,14 @@ def listar_minhas_ferramentas(request):
 	ferramentas = (
 		Ferramenta.objects
 		.filter(usuario=request.auth)
-		.select_related('usuario', 'categoria')
+		.select_related('usuario', 'categoria', 'localizacao')
 		.prefetch_related('fotos')
 	)
 	return [serializar_ferramenta(request, ferramenta) for ferramenta in ferramentas]
 
 
 def serializar_ferramenta(request, ferramenta):
+	localizacao = getattr(ferramenta, 'localizacao', None)
 	fotos = []
 	for foto in ferramenta.fotos.all():
 		url = foto.url or (foto.arquivo.url if foto.arquivo else '')
@@ -451,6 +485,8 @@ def serializar_ferramenta(request, ferramenta):
 		'data_cadastro': ferramenta.data_cadastro,
 		'usuario_id': ferramenta.usuario_id,
 		'categoria_id': ferramenta.categoria_id,
+		'cidade': localizacao.cidade if localizacao else '',
+		'bairro': localizacao.bairro if localizacao else '',
 		'fotos': fotos,
 	}
 

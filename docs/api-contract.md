@@ -14,7 +14,7 @@ de tipo/campos retornam `422`.
 | --- | --- | --- | --- |
 | `POST` | `/usuarios` | Público | Cadastro; CPF e telefone são guardados somente com dígitos |
 | `POST` | `/login` | Público | Login; retorna os dados do usuário, token e `expira_em` |
-| `POST` | `/recuperar-senha` | Público | Solicita recuperação; resposta não revela se o e-mail existe |
+| `POST` | `/recuperar-senha` | Público | Envia código por e-mail; resposta não revela se o e-mail existe |
 | `POST` | `/redefinir-senha` | Público | Redefine a senha com token de recuperação |
 | `GET` | `/usuarios/me` | Token | Consulta o perfil associado ao token |
 | `PATCH` | `/usuarios/me` | Token | Atualiza nome e/ou telefone; alterar senha exige `senha_atual` |
@@ -22,13 +22,19 @@ de tipo/campos retornam `422`.
 Os antigos endpoints de perfil por ID e de listagem de usuários não existem. Senha e hash nunca são incluídos nas
 respostas. Nome, e-mail, CPF, telefone e senha são validados no cadastro; a senha deve ter ao menos oito caracteres.
 
+O código de recuperação tem validade de uma hora por padrão (configurável por `PASSWORD_RESET_TIMEOUT`) e só
+pode ser usado uma vez. Ele é enviado por e-mail e nunca retornado pela API. Em desenvolvimento, o backend usa
+o console de e-mail do Django; configure as variáveis
+`EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` e `EMAIL_USE_TLS` para
+usar SMTP. A API sempre responde com a mesma mensagem genérica para e-mails existentes e inexistentes.
+
 ## Categorias e ferramentas
 
 | Método | Caminho | Acesso | Descrição |
 | --- | --- | --- | --- |
 | `GET` | `/categorias` | Público | Lista categorias |
 | `POST` | `/categorias` | Público | Cria categoria |
-| `GET` | `/ferramentas` | Público | Lista ferramentas; aceita filtros de texto, categoria, disponibilidade, preço e ordenação |
+| `GET` | `/ferramentas` | Público | Lista ferramentas; aceita filtros de texto, categoria, disponibilidade, preço, localização e ordenação |
 | `GET` | `/ferramentas/{id}` | Público | Consulta detalhes de uma ferramenta |
 | `GET` | `/minhas-ferramentas` | Token | Lista anúncios do usuário autenticado |
 | `POST` | `/fotos` | Público | Envia foto em `multipart/form-data`, campo `arquivo` |
@@ -36,10 +42,14 @@ respostas. Nome, e-mail, CPF, telefone e senha são validados no cadastro; a sen
 | `PATCH` | `/ferramentas/{id}` | Proprietário | Atualiza ferramenta e, opcionalmente, localização |
 | `DELETE` | `/ferramentas/{id}` | Proprietário | Exclui anúncio sem aluguéis; com aluguel retorna `409` |
 
-Na listagem, os parâmetros opcionais são `texto`, `categoria_id`, `disponibilidade`, `preco_min`, `preco_max`,
-`ordenar` (`padrao`, `menor`, `maior`) e `excluir_usuario_id`. Na criação e edição, nome e descrição não podem
-ficar vazios; preço diário deve ser positivo, preço semanal não pode ser negativo, período mínimo deve ser ao
-menos um e a política de cancelamento deve ser `Flexível`, `Moderada` ou `Rigorosa`.
+Na listagem, os parâmetros opcionais são `texto` (nome, marca, modelo, descrição e itens inclusos),
+`categoria_id`, `disponibilidade` (`true`/`false`), `preco_min`, `preco_max`, `cidade`, `bairro`,
+`ordenar` (`padrao`, `menor`, `maior`) e `excluir_usuario_id`. Os filtros são combináveis. Busca aceita até
+200 caracteres; cidade e bairro, até 100 cada. Preços precisam ser números não negativos, a faixa mínima não
+pode superar a máxima e ordenação/categoria/disponibilidade inválidas são rejeitadas. A resposta inclui cidade e
+bairro do anúncio. Na criação e edição, nome e descrição não podem ficar vazios; preço diário deve ser positivo,
+preço semanal não pode ser negativo, período mínimo deve ser ao menos um e a política de cancelamento deve ser
+`Flexível`, `Moderada` ou `Rigorosa`.
 
 ## Aluguéis e conversa
 
