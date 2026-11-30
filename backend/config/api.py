@@ -17,6 +17,7 @@ from ninja import File, NinjaAPI, Schema, UploadedFile
 from ninja.errors import HttpError
 
 from toolrent.auth import TokenAuth, criar_token
+from toolrent.foto_upload import validar_arquivo_foto
 from toolrent.models import Aluguel, Categoria, Ferramenta, Foto, Localizacao, Negociacao, Usuario
 from toolrent.password_reset import password_reset_token_generator
 from toolrent.validacoes import (
@@ -26,6 +27,7 @@ from toolrent.validacoes import (
 	somente_digitos,
 	validar_campos_ferramenta,
 	validar_email,
+	validar_foto_ids,
 	validar_nome_usuario,
 	validar_senha,
 )
@@ -103,7 +105,7 @@ class FerramentaInput(Schema):
 	descricao: str
 	itens_inclusos: str = ''
 	preco_diaria: float
-	preco_semanal: float
+	preco_semanal: float | None = None
 	periodo_minimo: int = 1
 	exige_caucao: bool = False
 	politica_cancelamento: str = 'Flexível'
@@ -111,7 +113,7 @@ class FerramentaInput(Schema):
 	bairro: str
 	cidade: str
 	entrega: bool = False
-	fotos: list[str] = []
+	foto_ids: list[int]
 	disponibilidade: bool = True
 	usuario_id: int
 	categoria_id: int
@@ -460,7 +462,7 @@ def listar_minhas_ferramentas(request):
 def serializar_ferramenta(request, ferramenta):
 	localizacao = getattr(ferramenta, 'localizacao', None)
 	fotos = []
-	for foto in ferramenta.fotos.all():
+	for foto in sorted(ferramenta.fotos.all(), key=lambda item: item.id):
 		url = foto.url or (foto.arquivo.url if foto.arquivo else '')
 		if not url or url.startswith('blob:'):
 			continue
@@ -500,12 +502,30 @@ def obter_ferramenta(request, ferramenta_id: int):
 	return serializar_ferramenta(request, ferramenta)
 
 
-@api.post('/fotos', response=FotoOutput, tags=['Fotos'])
+@api.post('/fotos', response=FotoOutput, auth=usuario_bearer, tags=['Fotos'])
 def enviar_foto(request, arquivo: UploadedFile = File(...)):
-	foto = Foto.objects.create(arquivo=arquivo)
+	validar_arquivo_foto(arquivo)
+	foto = Foto.objects.create(arquivo=arquivo, enviado_por=request.auth)
 	foto.url = request.build_absolute_uri(foto.arquivo.url)
 	foto.save(update_fields=['url'])
 	return {'id': foto.id, 'url': foto.url}
+
+
+@api.delete('/fotos/{foto_id}', auth=usuario_bearer, tags=['Fotos'])
+def descartar_foto(request, foto_id: int):
+	with transaction.atomic():
+		foto = get_object_or_404(
+			Foto.objects.select_for_update(),
+			id=foto_id,
+			enviado_por=request.auth,
+			ferramenta__isnull=True,
+		)
+		nome_arquivo = foto.arquivo.name if foto.arquivo else None
+		armazenamento = foto.arquivo.storage if foto.arquivo else None
+		foto.delete()
+		if nome_arquivo and armazenamento:
+			transaction.on_commit(lambda: armazenamento.delete(nome_arquivo))
+	return {'sucesso': True}
 
 
 @api.post('/ferramentas', response=FerramentaOutput, auth=usuario_bearer, tags=['Ferramentas'])
@@ -517,9 +537,25 @@ def criar_ferramenta(request, payload: FerramentaInput):
 	if categoria is None:
 		raise HttpError(400, 'Categoria não encontrada. Selecione uma categoria válida para continuar.')
 
-	campos = validar_campos_ferramenta(payload.dict())
+	campos = validar_campos_ferramenta(
+		payload.dict(exclude={'foto_ids', 'preco_semanal'}, exclude_none=True)
+	)
+	foto_ids = validar_foto_ids(payload.foto_ids)
 
 	with transaction.atomic():
+		fotos = list(
+			Foto.objects.select_for_update().filter(
+				id__in=foto_ids,
+				ferramenta__isnull=True,
+				enviado_por=request.auth,
+			)
+		)
+		fotos_por_id = {foto.id: foto for foto in fotos}
+		if len(fotos_por_id) != len(foto_ids):
+			raise HttpError(400, 'Uma ou mais fotos são inválidas ou não pertencem a esta conta.')
+		if any(not fotos_por_id[foto_id].arquivo for foto_id in foto_ids):
+			raise HttpError(400, 'Uma ou mais fotos são inválidas ou não pertencem a esta conta.')
+
 		ferramenta = Ferramenta.objects.create(
 			nome=campos['nome'],
 			marca=campos['marca'],
@@ -546,15 +582,11 @@ def criar_ferramenta(request, payload: FerramentaInput):
 			entrega=campos['entrega'],
 			ferramenta=ferramenta,
 		)
-		for url in campos['fotos']:
-			if not url or url.startswith('blob:'):
-				continue
-			foto = Foto.objects.filter(url=url, ferramenta__isnull=True).first()
-			if foto is not None:
-				foto.ferramenta = ferramenta
-				foto.save(update_fields=['ferramenta'])
-			else:
-				Foto.objects.create(url=url, ferramenta=ferramenta)
+		for foto_id in foto_ids:
+			foto = fotos_por_id[foto_id]
+			foto.ferramenta = ferramenta
+			foto.enviado_por = None
+			foto.save(update_fields=['ferramenta', 'enviado_por'])
 
 	return serializar_ferramenta(request, ferramenta)
 
@@ -567,6 +599,10 @@ def atualizar_ferramenta(request, ferramenta_id: int, payload: FerramentaUpdateI
 		for campo, valor in payload.dict(exclude_unset=True).items()
 		if valor is not None
 	}
+	if 'preco_semanal' in campos_enviados:
+		campos_enviados.pop('preco_semanal')
+		if 'preco_diaria' not in campos_enviados:
+			campos_enviados['preco_diaria'] = ferramenta.preco_diaria
 	campos = validar_campos_ferramenta(campos_enviados)
 	categoria_id = campos.pop('categoria_id', None)
 	campos_localizacao = {

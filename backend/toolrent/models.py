@@ -139,6 +139,13 @@ class Aluguel(models.Model):
 class Foto(models.Model):
     url = models.CharField(max_length=500, blank=True)
     arquivo = models.FileField(upload_to='fotos/', blank=True)
+    enviado_por = models.ForeignKey(
+        Usuario,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='fotos_enviadas',
+    )
 
     ferramenta = models.ForeignKey(
         Ferramenta,
@@ -147,6 +154,18 @@ class Foto(models.Model):
         blank=True,
         related_name="fotos"
     )
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(ferramenta__isnull=True)
+                    | models.Q(enviado_por__isnull=True)
+                ),
+                name='foto_pendente_sem_ferramenta',
+            ),
+        ]
+
 
 class Negociacao(models.Model):
     data = models.DateTimeField(auto_now_add=True)

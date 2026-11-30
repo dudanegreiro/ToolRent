@@ -15,7 +15,10 @@ import {
     listarConversa,
     reenviarNegociacao,
 } from '../src/features/alugueis/services/conversaService.ts';
-import { adicionarBlobFotoValidado } from '../src/features/ferramentas/domain/fotoBlob.ts';
+import {
+    adicionarBlobFotoValidado,
+    MAX_TAMANHO_FOTO_BYTES,
+} from '../src/features/ferramentas/domain/fotoBlob.ts';
 
 // Repositorio falso de ferramentas: guarda o que foi criado numa lista
 function criarFerramentasFalsas() {
@@ -60,7 +63,7 @@ function criarFerramentasFalsas() {
 // Repositorio falso de fotos que sempre funciona
 const fotosQueFuncionam = {
     async enviar(uri, indice) {
-        return { id: indice, url: `http://localhost:8001/media/fotos/foto-${indice}.jpg` };
+        return { id: indice + 1, url: `http://localhost:8001/media/fotos/foto-${indice}.jpg` };
     },
 };
 
@@ -101,10 +104,7 @@ test('publicarAnuncio envia as fotos e cria a ferramenta', async () => {
 
     assert.equal(criada.id, 99);
     assert.equal(ferramentas.criadas.length, 1);
-    assert.deepEqual(ferramentas.criadas[0].fotos, [
-        'http://localhost:8001/media/fotos/foto-0.jpg',
-        'http://localhost:8001/media/fotos/foto-1.jpg',
-    ]);
+    assert.deepEqual(ferramentas.criadas[0].foto_ids, [1, 2]);
 });
 
 test('publicarAnuncio calcula o preco semanal', async () => {
@@ -133,6 +133,55 @@ test('publicarAnuncio nao cria a ferramenta se uma foto falhar', async () => {
     );
 
     assert.equal(ferramentas.criadas.length, 0);
+});
+
+test('publicarAnuncio descarta uploads pendentes se uma foto posterior falhar', async () => {
+    const ferramentas = criarFerramentasFalsas();
+    const fotosDescartadas = [];
+    let chamadas = 0;
+    const fotos = {
+        async enviar() {
+            chamadas += 1;
+            if (chamadas === 2) {
+                throw new Error('Arquivo inválido.');
+            }
+            return { id: 8, url: 'https://exemplo.test/foto.jpg' };
+        },
+        async descartar(id) {
+            fotosDescartadas.push(id);
+        },
+    };
+
+    await assert.rejects(
+        publicarAnuncio(ferramentas, fotos, anuncioDeExemplo()),
+        { message: 'Arquivo inválido.' },
+    );
+
+    assert.deepEqual(fotosDescartadas, [8]);
+    assert.equal(ferramentas.criadas.length, 0);
+});
+
+test('publicarAnuncio descarta todas as fotos se a criacao do anuncio falhar', async () => {
+    const ferramentas = criarFerramentasFalsas();
+    ferramentas.criar = async () => {
+        throw new Error('Publicação inválida.');
+    };
+    const fotosDescartadas = [];
+    const fotos = {
+        async enviar(uri, indice) {
+            return { id: indice + 1, url: uri };
+        },
+        async descartar(id) {
+            fotosDescartadas.push(id);
+        },
+    };
+
+    await assert.rejects(
+        publicarAnuncio(ferramentas, fotos, anuncioDeExemplo()),
+        { message: 'Publicação inválida.' },
+    );
+
+    assert.deepEqual(fotosDescartadas, [1, 2]);
 });
 
 test('publicarAnuncio rejeita lista vazia antes de enviar fotos', async () => {
@@ -187,6 +236,18 @@ test('blob de imagem vazio nao e adicionado ao envio', () => {
     assert.throws(
         () => adicionarBlobFotoValidado(formData, new Blob([], { type: 'image/jpeg' }), 'foto.jpg'),
         { message: 'Selecione um arquivo de imagem válido.' },
+    );
+
+    assert.deepEqual([...formData.entries()], []);
+});
+
+test('blob maior que cinco megabytes nao e adicionado ao envio', () => {
+    const formData = new FormData();
+    const foto = new Blob([new Uint8Array(MAX_TAMANHO_FOTO_BYTES + 1)], { type: 'image/jpeg' });
+
+    assert.throws(
+        () => adicionarBlobFotoValidado(formData, foto, 'foto.jpg'),
+        { message: 'Cada foto deve ter no máximo 5 MB.' },
     );
 
     assert.deepEqual([...formData.entries()], []);

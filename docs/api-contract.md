@@ -37,19 +37,27 @@ usar SMTP. A API sempre responde com a mesma mensagem genérica para e-mails exi
 | `GET` | `/ferramentas` | Público | Lista ferramentas; aceita filtros de texto, categoria, disponibilidade, preço, localização e ordenação |
 | `GET` | `/ferramentas/{id}` | Público | Consulta detalhes de uma ferramenta |
 | `GET` | `/minhas-ferramentas` | Token | Lista anúncios do usuário autenticado |
-| `POST` | `/fotos` | Público | Envia foto em `multipart/form-data`, campo `arquivo` |
-| `POST` | `/ferramentas` | Token | Cria ferramenta e localização; `usuario_id` deve corresponder ao token |
+| `POST` | `/fotos` | Token | Envia foto em `multipart/form-data`, campo `arquivo`; retorna ID e URL |
+| `DELETE` | `/fotos/{id}` | Dono do upload | Descarta foto pendente e remove o arquivo |
+| `POST` | `/ferramentas` | Token | Cria ferramenta, localização e vínculos de fotos em uma transação |
 | `PATCH` | `/ferramentas/{id}` | Proprietário | Atualiza ferramenta e, opcionalmente, localização |
 | `DELETE` | `/ferramentas/{id}` | Proprietário | Exclui anúncio sem aluguéis; com aluguel retorna `409` |
+
+O upload aceita imagens JPEG, PNG, WebP ou GIF de até 5 MiB. O registro fica pendente e vinculado à conta que
+enviou o arquivo. Para publicar, envie os IDs em `foto_ids` (de 1 a 6); o servidor rejeita fotos de outra conta,
+IDs repetidos, fotos já vinculadas e URLs arbitrárias. A ferramenta, a localização e os vínculos são gravados na
+mesma transação. Se uma etapa falhar, nenhum anúncio parcial é publicado; o app descarta os uploads pendentes,
+que também não podem ser associados a outra conta ou anúncio.
 
 Na listagem, os parâmetros opcionais são `texto` (nome, marca, modelo, descrição e itens inclusos),
 `categoria_id`, `disponibilidade` (`true`/`false`), `preco_min`, `preco_max`, `cidade`, `bairro`,
 `ordenar` (`padrao`, `menor`, `maior`) e `excluir_usuario_id`. Os filtros são combináveis. Busca aceita até
 200 caracteres; cidade e bairro, até 100 cada. Preços precisam ser números não negativos, a faixa mínima não
 pode superar a máxima e ordenação/categoria/disponibilidade inválidas são rejeitadas. A resposta inclui cidade e
-bairro do anúncio. Na criação e edição, nome e descrição não podem ficar vazios; preço diário deve ser positivo,
-preço semanal não pode ser negativo, período mínimo deve ser ao menos um e a política de cancelamento deve ser
-`Flexível`, `Moderada` ou `Rigorosa`.
+bairro do anúncio. Na criação e edição, os campos obrigatórios são validados, a conservação deve ser `Novo`,
+`Excelente`, `Bom` ou `Usado`, a diária deve ser positiva com até duas casas decimais, o valor semanal é calculado
+no servidor com 10% de desconto, o período mínimo deve ser 1, 3 ou 7 dias, caução deve ser booleana e a política
+de cancelamento deve ser `Flexível`, `Moderada` ou `Rigorosa`.
 
 ## Aluguéis e conversa
 

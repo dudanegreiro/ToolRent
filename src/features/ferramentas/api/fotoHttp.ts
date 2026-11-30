@@ -1,13 +1,19 @@
 import type { FotoRepository } from '@/features/ferramentas/services/fotoRepository';
 import type { Foto } from '@/features/ferramentas/types';
 import { adicionarBlobFotoValidado } from '@/features/ferramentas/domain/fotoBlob';
-import { API_URL } from '@/shared/http';
+import { API_URL, request } from '@/shared/http';
+import { getSession } from '@/shared/session';
 import { Platform } from 'react-native';
 
 // Implementacao do FotoRepository.
 // A foto vai como arquivo (FormData), por isso nao usa o request() comum.
 export const fotoHttp: FotoRepository = {
     async enviar(uri, indice) {
+        const session = await getSession();
+        if (!session) {
+            throw new Error('Faça login novamente para enviar fotos.');
+        }
+
         const formData = new FormData();
 
         if (Platform.OS === 'web') {
@@ -31,6 +37,9 @@ export const fotoHttp: FotoRepository = {
         try {
             response = await fetch(`${API_URL}/fotos`, {
                 method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${session.token}`,
+                },
                 body: formData,
             });
         } catch {
@@ -47,5 +56,11 @@ export const fotoHttp: FotoRepository = {
         }
 
         return body as Foto;
+    },
+
+    async descartar(id) {
+        await request<{ sucesso: boolean }>(`/fotos/${id}`, {
+            method: 'DELETE',
+        });
     },
 };
