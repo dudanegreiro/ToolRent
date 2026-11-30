@@ -63,11 +63,20 @@ de cancelamento deve ser `Flexível`, `Moderada` ou `Rigorosa`.
 
 | Método | Caminho | Acesso | Descrição |
 | --- | --- | --- | --- |
-| `POST` | `/alugueis` | Token | Solicita aluguel; o servidor calcula o valor total |
-| `GET` | `/alugueis` | Token | Lista aluguéis em que o usuário é locatário ou locador |
+| `POST` | `/alugueis` | Token | Solicita aluguel; o servidor calcula o valor total e registra o estado inicial |
+| `GET` | `/alugueis` | Token | Lista aluguéis em que o usuário é locatário ou locador, incluindo o estado |
+| `POST` | `/alugueis/{id}/transicao` | Participante autorizado | Recebe `acao`: `APROVAR`, `RECUSAR`, `CANCELAR` ou `CONCLUIR` |
+| `GET` | `/alugueis/{id}/historico` | Participante | Lista as alterações de estado com responsável e data |
 | `GET` | `/alugueis/{id}/conversa` | Participante | Lista mensagens e propostas do aluguel |
 | `POST` | `/alugueis/{id}/conversa` | Participante | Envia mensagem/proposta ou reenvia uma mensagem própria |
+| `GET` | `/alugueis/{id}/avaliacoes` | Participante | Lista as avaliações vinculadas ao aluguel |
+| `POST` | `/alugueis/{id}/avaliacoes` | Participante | Registra nota de 1 a 5 e comentário opcional (até 500 caracteres) |
 
-O servidor rejeita solicitação de aluguel próprio, datas inválidas ou conflitantes e períodos menores que o mínimo
-do anúncio. O modelo mantém status e datas de criação/atualização; os endpoints atuais de aluguel não os incluem
-na resposta.
+As respostas de aluguel incluem estado, locatário solicitante e datas de criação/atualização. O servidor rejeita
+solicitação de aluguel próprio, datas inválidas ou conflitantes com aluguéis solicitados/aprovados, períodos menores
+que o mínimo do anúncio e ferramentas indisponíveis. O locador aprova ou recusa solicitações;
+somente o locatário cancela uma solicitação pendente; qualquer participante pode concluir um aluguel aprovado
+após a data final. Cada transição e a criação inicial são registradas no histórico. Avaliações exigem participação,
+aluguel concluído e são únicas por avaliador e aluguel. Mensagens e propostas também derivam o remetente e
+destinatário dos participantes autenticados; conteúdo idêntico exige reenvio explícito e não pode ser editado por
+terceiros.

@@ -177,6 +177,8 @@ Como locatário, quero cancelar antes da confirmação.
 ### US31 — Concluir aluguel
 Como locador ou locatário autorizado, quero concluir uma reserva entregue e validada.
 
+**Critério verificável (US29–US31):** somente o locador aprova ou recusa uma solicitação pendente; somente o locatário cancela uma solicitação pendente; qualquer participante pode concluir um aluguel aprovado após a data final. Transições incompatíveis retornam conflito e cada mudança, incluindo a solicitação inicial, fica registrada com participante e instante.
+
 ### US32 — Consultar painel de aluguéis
 Como usuário, quero acompanhar solicitações feitas e recebidas.
 
@@ -204,6 +206,8 @@ Como usuário, quero enviar mensagens ao outro participante.
 
 ### US35 — Avaliar aluguel
 Como participante autorizado, quero avaliar uma locação concluída.
+
+**Critério verificável:** apenas locador ou locatário de um aluguel concluído pode registrar nota inteira de 1 a 5 e comentário de até 500 caracteres; cada participante pode avaliar uma única vez por aluguel. A API também permite que os participantes consultem as avaliações vinculadas ao aluguel.
 
 ### US36 — Consultar avaliações
 Como usuário, quero ver média e comentários relevantes.

@@ -9,7 +9,18 @@ export type SolicitarAluguelPayload = {
 export type AluguelCriado = SolicitarAluguelPayload & {
     id: number;
     valor_total: number;
+    status: EstadoAluguel;
+    locatario_id: number;
+    data_criacao: string;
+    data_atualizacao: string;
 };
+
+export type EstadoAluguel =
+    | 'SOLICITADO'
+    | 'APROVADO'
+    | 'RECUSADO'
+    | 'CONCLUIDO'
+    | 'CANCELADO';
 
 export type AluguelResumo = {
     id: number;
@@ -20,6 +31,9 @@ export type AluguelResumo = {
     valor_total: number;
     locatario_id: number;
     locador_id: number;
+    status: EstadoAluguel;
+    data_criacao: string;
+    data_atualizacao: string;
 };
 
 export type FiltroDataAluguel = 'todos' | 'proximos' | 'anteriores';

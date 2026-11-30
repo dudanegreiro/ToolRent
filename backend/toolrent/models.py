@@ -136,6 +136,36 @@ class Aluguel(models.Model):
             models.Index(fields=['locatario', 'status'], name='alug_locatario_idx'),
         ]
 
+
+class AluguelHistorico(models.Model):
+    aluguel = models.ForeignKey(
+        Aluguel,
+        on_delete=models.CASCADE,
+        related_name='historico',
+    )
+    usuario = models.ForeignKey(
+        Usuario,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='historico_alugueis',
+    )
+    status_anterior = models.CharField(
+        max_length=20,
+        choices=Aluguel.Status.choices,
+        null=True,
+        blank=True,
+    )
+    status_novo = models.CharField(max_length=20, choices=Aluguel.Status.choices)
+    data = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:
+        ordering = ('data', 'id')
+        indexes = [
+            models.Index(fields=['aluguel', 'data'], name='alug_hist_data_idx'),
+        ]
+
+
 class Foto(models.Model):
     url = models.CharField(max_length=500, blank=True)
     arquivo = models.FileField(upload_to='fotos/', blank=True)

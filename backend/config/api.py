@@ -15,10 +15,21 @@ from django.db.models import ProtectedError
 from django.shortcuts import get_object_or_404
 from ninja import File, NinjaAPI, Schema, UploadedFile
 from ninja.errors import HttpError
+from pydantic import StrictInt
 
 from toolrent.auth import TokenAuth, criar_token
 from toolrent.foto_upload import validar_arquivo_foto
-from toolrent.models import Aluguel, Categoria, Ferramenta, Foto, Localizacao, Negociacao, Usuario
+from toolrent.models import (
+	Aluguel,
+	AluguelHistorico,
+	Avaliacao,
+	Categoria,
+	Ferramenta,
+	Foto,
+	Localizacao,
+	Negociacao,
+	Usuario,
+)
 from toolrent.password_reset import password_reset_token_generator
 from toolrent.validacoes import (
 	RegraViolada,
@@ -180,6 +191,10 @@ class AluguelOutput(Schema):
 	data_inicio: date
 	data_fim: date
 	valor_total: float
+	status: str
+	locatario_id: int
+	data_criacao: datetime
+	data_atualizacao: datetime
 
 
 class AluguelResumoOutput(Schema):
@@ -191,6 +206,42 @@ class AluguelResumoOutput(Schema):
 	valor_total: float
 	locatario_id: int
 	locador_id: int
+	status: str
+	data_criacao: datetime
+	data_atualizacao: datetime
+
+
+class AluguelTransicaoInput(Schema):
+	acao: str
+
+
+class AluguelTransicaoOutput(Schema):
+	id: int
+	status: str
+	data_atualizacao: datetime
+
+
+class AluguelHistoricoOutput(Schema):
+	id: int
+	status_anterior: str | None
+	status_novo: str
+	data: datetime
+	usuario_id: int | None
+
+
+class AvaliacaoInput(Schema):
+	nota: StrictInt
+	comentario: str = ''
+
+
+class AvaliacaoOutput(Schema):
+	id: int
+	aluguel_id: int
+	nota: int
+	comentario: str
+	data: datetime
+	avaliador_id: int
+	avaliador_nome: str
 
 
 class NegociacaoInput(Schema):
@@ -665,6 +716,7 @@ def solicitar_aluguel(request, payload: AluguelInput):
 			raise HttpError(400, 'Você não pode solicitar o aluguel do seu próprio anúncio.')
 		if Aluguel.objects.filter(
 			ferramenta=ferramenta,
+			status__in=(Aluguel.Status.SOLICITADO, Aluguel.Status.APROVADO),
 			data_inicio__lt=payload.data_fim,
 			data_fim__gt=payload.data_inicio,
 		).exists():
@@ -681,12 +733,21 @@ def solicitar_aluguel(request, payload: AluguelInput):
 			ferramenta=ferramenta,
 			locatario=request.auth,
 		)
+		AluguelHistorico.objects.create(
+			aluguel=aluguel,
+			usuario=request.auth,
+			status_novo=aluguel.status,
+		)
 	return {
 		'id': aluguel.id,
 		'ferramenta_id': aluguel.ferramenta_id,
 		'data_inicio': aluguel.data_inicio,
 		'data_fim': aluguel.data_fim,
 		'valor_total': aluguel.valor_total,
+		'status': aluguel.status,
+		'locatario_id': aluguel.locatario_id,
+		'data_criacao': aluguel.data_criacao,
+		'data_atualizacao': aluguel.data_atualizacao,
 	}
 
 
@@ -710,9 +771,159 @@ def listar_meus_alugueis(request):
 			'valor_total': aluguel.valor_total,
 			'locatario_id': aluguel.locatario_id,
 			'locador_id': aluguel.ferramenta.usuario_id,
+			'status': aluguel.status,
+			'data_criacao': aluguel.data_criacao,
+			'data_atualizacao': aluguel.data_atualizacao,
 		}
 		for aluguel in alugueis
 	]
+
+
+@api.post(
+	'/alugueis/{aluguel_id}/transicao',
+	response=AluguelTransicaoOutput,
+	auth=usuario_bearer,
+	tags=['Aluguéis'],
+)
+def transicionar_aluguel(request, aluguel_id: int, payload: AluguelTransicaoInput):
+	acao = payload.acao.strip().upper()
+	transicoes = {
+		'APROVAR': (Aluguel.Status.SOLICITADO, Aluguel.Status.APROVADO),
+		'RECUSAR': (Aluguel.Status.SOLICITADO, Aluguel.Status.RECUSADO),
+		'CANCELAR': (Aluguel.Status.SOLICITADO, Aluguel.Status.CANCELADO),
+		'CONCLUIR': (Aluguel.Status.APROVADO, Aluguel.Status.CONCLUIDO),
+	}
+	if acao not in transicoes:
+		raise HttpError(400, 'Ação de aluguel inválida.')
+
+	with transaction.atomic():
+		aluguel = get_object_or_404(
+			Aluguel.objects.select_for_update().select_related('ferramenta').filter(
+				Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
+			),
+			id=aluguel_id,
+		)
+		locador_id = aluguel.ferramenta.usuario_id
+		locatario_id = aluguel.locatario_id
+		status_esperado, novo_status = transicoes[acao]
+
+		if acao in ('APROVAR', 'RECUSAR') and request.auth.id != locador_id:
+			raise HttpError(403, 'Somente o locador responsável pode aprovar ou recusar.')
+		if acao == 'CANCELAR' and request.auth.id != locatario_id:
+			raise HttpError(403, 'Somente o locatário pode cancelar a solicitação.')
+		if aluguel.status != status_esperado:
+			raise HttpError(409, 'Esta ação não é permitida no estado atual do aluguel.')
+		if acao == 'CONCLUIR' and date.today() < aluguel.data_fim:
+			raise HttpError(409, 'O aluguel só pode ser concluído após o término do período.')
+
+		status_anterior = aluguel.status
+		aluguel.status = novo_status
+		aluguel.save(update_fields=['status', 'data_atualizacao'])
+		AluguelHistorico.objects.create(
+			aluguel=aluguel,
+			usuario=request.auth,
+			status_anterior=status_anterior,
+			status_novo=novo_status,
+		)
+
+	return {
+		'id': aluguel.id,
+		'status': aluguel.status,
+		'data_atualizacao': aluguel.data_atualizacao,
+	}
+
+
+@api.get(
+	'/alugueis/{aluguel_id}/historico',
+	response=list[AluguelHistoricoOutput],
+	auth=usuario_bearer,
+	tags=['Aluguéis'],
+)
+def listar_historico_aluguel(request, aluguel_id: int):
+	aluguel = get_object_or_404(
+		Aluguel.objects.filter(
+			Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
+		),
+		id=aluguel_id,
+	)
+	return [
+		{
+			'id': item.id,
+			'status_anterior': item.status_anterior,
+			'status_novo': item.status_novo,
+			'data': item.data,
+			'usuario_id': item.usuario_id,
+		}
+		for item in aluguel.historico.order_by('data', 'id')
+	]
+
+
+def serializar_avaliacao(avaliacao):
+	return {
+		'id': avaliacao.id,
+		'aluguel_id': avaliacao.aluguel_id,
+		'nota': avaliacao.nota,
+		'comentario': avaliacao.comentario,
+		'data': avaliacao.data,
+		'avaliador_id': avaliacao.avaliador_id,
+		'avaliador_nome': avaliacao.avaliador.nome,
+	}
+
+
+@api.get(
+	'/alugueis/{aluguel_id}/avaliacoes',
+	response=list[AvaliacaoOutput],
+	auth=usuario_bearer,
+	tags=['Avaliações'],
+)
+def listar_avaliacoes_aluguel(request, aluguel_id: int):
+	aluguel = get_object_or_404(
+		Aluguel.objects.filter(
+			Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
+		),
+		id=aluguel_id,
+	)
+	avaliacoes = Avaliacao.objects.filter(
+		aluguel=aluguel,
+	).select_related('avaliador').order_by('data', 'id')
+	return [serializar_avaliacao(avaliacao) for avaliacao in avaliacoes]
+
+
+@api.post(
+	'/alugueis/{aluguel_id}/avaliacoes',
+	response=AvaliacaoOutput,
+	auth=usuario_bearer,
+	tags=['Avaliações'],
+)
+def criar_avaliacao(request, aluguel_id: int, payload: AvaliacaoInput):
+	participantes = Aluguel.objects.filter(
+		Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
+	)
+	aluguel = get_object_or_404(
+		participantes.select_related('ferramenta'),
+		id=aluguel_id,
+	)
+	if aluguel.status != Aluguel.Status.CONCLUIDO:
+		raise HttpError(409, 'Só é possível avaliar um aluguel concluído.')
+	if payload.nota < 1 or payload.nota > 5:
+		raise HttpError(400, 'A nota deve estar entre 1 e 5.')
+	comentario = payload.comentario.strip()
+	if len(comentario) > 500:
+		raise HttpError(400, 'O comentário deve ter no máximo 500 caracteres.')
+
+	try:
+		with transaction.atomic():
+			avaliacao = Avaliacao.objects.create(
+				aluguel=aluguel,
+				avaliador=request.auth,
+				nota=payload.nota,
+				comentario=comentario,
+			)
+	except IntegrityError:
+		raise HttpError(409, 'Você já avaliou este aluguel.')
+
+	avaliacao = Avaliacao.objects.select_related('avaliador').get(id=avaliacao.id)
+	return serializar_avaliacao(avaliacao)
 
 
 def serializar_negociacao(negociacao):
