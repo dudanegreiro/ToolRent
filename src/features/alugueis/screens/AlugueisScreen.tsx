@@ -19,6 +19,7 @@ import {
     type FiltroDataAluguel,
 } from '@/features/alugueis/services/aluguelService';
 import { aluguelHttp } from '@/features/alugueis/api/aluguelHttp';
+import AvaliacaoForm from '@/features/alugueis/components/AvaliacaoForm';
 import { formatarMoeda } from '@/shared/formatacao';
 import { goBackOrHome } from '@/shared/navigation';
 
@@ -27,6 +28,13 @@ type FiltroParticipacao = 'realizados' | 'recebidos';
 function formatarData(valor: string) {
     const [ano, mes, dia] = valor.split('-').map(Number);
     return new Date(ano, mes - 1, dia).toLocaleDateString('pt-BR');
+}
+
+function aluguelConcluido(dataFim: string) {
+    const hoje = new Date();
+    const fim = new Date(`${dataFim}T23:59:59`);
+    const inicioDoDia = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+    return fim < inicioDoDia;
 }
 
 export default function AlugueisScreen() {
@@ -247,6 +255,7 @@ export default function AlugueisScreen() {
                                 <MaterialCommunityIcons name="message-outline" size={18} color="#FFFFFF" />
                                 <Text style={styles.conversationButtonText}>Mensagens e propostas</Text>
                             </TouchableOpacity>
+                            {aluguelConcluido(aluguel.data_fim) && <AvaliacaoForm />}
                         </View>
                     ))
                 )}
