@@ -38,7 +38,7 @@ Pessoa responsável pela manutenção de dados e moderação, usando o Django Ad
 | RF02 | Validar formato de e-mail, comprimento do nome, telefone, CPF e senha. |
 | RF03 | Impedir cadastro com e-mail ou CPF já registrado. |
 | RF04 | Permitir login por e-mail e senha. |
-| RF05 | Permitir manutenção da sessão local do usuário autenticado. |
+| RF05 | Permitir manutenção da sessão local do usuário autenticado por até 24 horas. |
 | RF06 | Permitir logout e limpeza da sessão local. |
 | RF07 | Permitir consulta e edição de nome e telefone do perfil. |
 | RF08 | Permitir alteração segura da senha. |
@@ -46,7 +46,7 @@ Pessoa responsável pela manutenção de dados e moderação, usando o Django Ad
 | RF10 | Diferenciar visualmente locador e locatário em ações e telas autorizadas. |
 | RF11 | Permitir cadastro de categorias administráveis e mostrar categorias padrão. |
 | RF12 | Permitir publicar anúncio com categoria, título, marca, modelo, estado, descrição e itens inclusos. |
-| RF13 | Permitir associar até seis fotos ao anúncio e escolher a primeira foto como capa. |
+| RF13 | Permitir selecionar, remover e ordenar até seis fotos do anúncio, escolher a capa e exigir ao menos uma imagem válida para publicar. |
 | RF14 | Permitir configurar diária, estimativa semanal, período mínimo, caução, cancelamento e entrega. |
 | RF15 | Permitir informar endereço, bairro, cidade, latitude e longitude e opção de entrega. |
 | RF16 | Permitir revisar todos os dados antes da publicação. |
@@ -74,6 +74,7 @@ Pessoa responsável pela manutenção de dados e moderação, usando o Django Ad
 | RF38 | Permitir consulta de avaliações recebidas e média da ferramenta ou usuário. |
 | RF39 | Permitir relatório ou histórico básico dos anúncios e aluguéis do usuário. |
 | RF40 | Permitir administração dos dados do domínio por usuário autorizado. |
+| RF41 | Bloquear rotas privadas sem sessão válida e redirecionar ao login após logout ou expiração. |
 
 ## 5. Requisitos não funcionais
 
@@ -114,7 +115,7 @@ Pessoa responsável pela manutenção de dados e moderação, usando o Django Ad
 
 ### Usuários e autenticação
 - RN1. E-mail e CPF são únicos.
-- RN2. Senha possui mínimo definido pela validação e é salva com hash.
+- RN2. Senha possui mínimo de 8 caracteres e é salva com hash.
 - RN3. Login rejeita e-mail ou senha inválidos sem revelar qual deles existe.
 - RN4. A sessão encerra-se por logout, expiração ou `401`.
 - RN5. Usuário somente altera seu próprio perfil e dados autorizados.
@@ -154,11 +155,18 @@ Pessoa responsável pela manutenção de dados e moderação, usando o Django Ad
 - RN31. Avaliação só ocorre após conclusão.
 - RN32. Nota deve estar entre 1 e 5.
 - RN33. Existe no máximo uma avaliação por participante por aluguel quando permitido pelo contrato.
+- RN34. Mensagens e propostas ficam vinculadas ao aluguel e ordenadas cronologicamente; um conteúdo idêntico já enviado pelo mesmo participante só pode ser duplicado por reenvio explícito de um registro próprio daquela conversa.
 
 ## 7. Regras de qualidade e entrega
 
+- **Origem:** US11, US12, RF08, RF09 e RN2. **Critério verificável:** solicitações e redefinições são endereçáveis em `/recuperar-senha` e `/redefinir-senha`; e-mails inválidos informam o formato esperado; a nova senha exige 8 caracteres, exige confirmação igual e é salva por hash. **Evidência automatizada:** `tests/authPassword.test.mjs` valida e-mail e orientação de senha; `npm test` executa os testes; `tutorial-env/bin/python manage.py check` valida a integração Django.
+- **Origem:** US51, RF05, RF06, RF07, RF17, RF33 e RN4. **Critério verificável:** sem sessão ou com sessão expirada, abrir `/perfil`, `/meus-anuncios`, `/alugueis` ou qualquer etapa de publicação redireciona para `/login`; logout remove a sessão e uma sessão local expira após 24 horas. **Evidência automatizada:** `tests/session.test.mjs` verifica prazo, expiração e política de proteção das rotas; `npm test` executa os testes.
+- **Origem:** US10, US11, RF07, RF08, RN2, RNF08 e RNF29. **Critério verificável:** nome, telefone e senha mostram erro ao sair do campo e ao salvar; nome vazio, telefone com menos de 10 ou mais de 11 dígitos, e senha preenchida com menos de 8 caracteres não chegam ao repositório/API; após falha da atualização, o formulário mantém os valores digitados e informa o erro. **Evidência automatizada:** `tests/profileValidation.test.mjs` cobre as validações; `tests/profileService.test.mjs` verifica que entradas inválidas não chamam o repositório e que falhas são propagadas sem mutar os dados. `ProfileScreen` mantém os valores no estado e só os substitui após sucesso. Validar também o fluxo na interface com a API indisponível antes da entrega.
+- **Origem:** US32, RF33, RF39 e RN20. **Critério verificável:** a API autenticada retorna apenas aluguéis em que o usuário autenticado é locatário ou proprietário; a tela separa solicitações realizadas e recebidas, filtra por data de início (todas, próximas ou anteriores) e atualiza ao abrir, pelo botão e pelo gesto de puxar para atualizar. Falhas permitem nova tentativa. **Evidência automatizada (2026-11-28):** `cd backend && tutorial-env/bin/python manage.py test toolrent --verbosity 1` (23 aprovados); `npm test` (58 aprovados, 0 falhas); `npx tsc --noEmit` (sem erros); `GET /api/alugueis` sem sessão respondeu HTTP 401. Nenhum defeito foi identificado nessas verificações. **Necessidade pendente, separada de defeito:** não foi conduzido teste de utilidade com participante externo; portanto, não há observações de participante. Se conduzido, a tarefa deve ser apresentada sem explicação prévia da tela e as observações devem ser registradas sem indução.
+- **Origem:** US33, US34, RF34, RF35 e RN29, RN30, RN34. **Critério verificável:** somente participantes autenticados do aluguel consultam e enviam mensagens/propostas; o histórico vinculado é cronológico; mensagens não vazias e propostas positivas com até duas casas decimais são aceitas; conteúdo idêntico do mesmo remetente retorna HTTP 409, e só pode ser repetido indicando um registro do próprio remetente no mesmo aluguel. **Evidência automatizada (2026-11-28):** `cd backend && tutorial-env/bin/python manage.py test toolrent --verbosity 1` (29 testes aprovados); `npm test` (61 aprovados, 0 falhas); `npx tsc --noEmit`; `cd backend && tutorial-env/bin/python manage.py check`; `cd backend && tutorial-env/bin/python manage.py makemigrations --check --dry-run` (sem erros). **Defeitos identificados:** nenhum nas verificações executadas. **Necessidade pendente, não é defeito:** teste de utilidade com participante externo não realizado; se realizado, apresentar a tarefa sem explicar a tela e registrar observações sem indução.
+- O acompanhamento implementado não adiciona estados nem ações de aprovação, recusa, cancelamento ou conclusão; essas capacidades permanecem nas histórias US29–US31.
+- **Limitação de segurança:** listagem, criação, edição e exclusão de ferramentas próprias exigem token assinado e verificam o usuário proprietário no servidor. As demais rotas ainda não são globalmente protegidas; ampliar a autorização de perfil, uploads e outras operações segue necessário antes de produção (RNF21–RNF22).
 - O MVP navegável deve possuir fluxo completo com dados locais.
 - A integração real deve possuir contrato, leitura, escrita, estados de interface, cache e Pull Requests revisados.
 - A entrega final deve demonstrar fluxo principal, build ou prévia executável, documentação e retrospectiva.
 - Todo defeito prioritário deve ter evidência executável antes do encerramento.
-
