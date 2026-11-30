@@ -1,6 +1,6 @@
-import { tokens } from '@/shared/theme/tokens';
 import { authHttp } from '@/features/auth/api/authHttp';
 import { theme } from '@/theme';
+import { tokens } from '@/shared/theme/tokens';
 import { Href, useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
