@@ -50,7 +50,7 @@ src/
    - `ferramentas` usa `auth` para consultar a sessão; a edição do perfil pertence a `auth`.
    - `auth` não usa nenhuma outra feature.
 5. **Os imports usam o alias `@/`**, que aponta para `src/`. A única exceção está explicada na tabela de decisões abaixo.
-6. **A sessão protege rotas e operações privadas.** O layout raiz exige sessão local não expirada para perfil, anúncios, aluguéis, conversa do aluguel e etapas de publicação. O login recebe um token assinado de 24 horas, enviado pelo `shared/http.ts`; a API usa a identidade do token para listar, criar, editar e excluir ferramentas próprias, e autoriza a conversa apenas aos participantes do aluguel.
+6. **A sessão protege rotas e operações privadas.** O layout raiz exige sessão local não expirada para perfil, anúncios, aluguéis, conversa do aluguel e etapas de publicação. O login recebe um token assinado de 24 horas, enviado pelo `shared/http.ts`; a API usa a identidade do token para consultar e atualizar o próprio perfil, criar e editar ferramentas próprias, e autoriza a conversa apenas aos participantes do aluguel. Anúncios com aluguéis não podem ser excluídos.
 
 Essas regras são conferidas automaticamente pelo arquivo `tests/arquitetura.test.mjs`. Se alguém quebrar uma regra, o `npm test` falha e mostra qual arquivo está errado.
 
@@ -75,7 +75,7 @@ Essas regras são conferidas automaticamente pelo arquivo `tests/arquitetura.tes
 - **Os estilos repetidos (cores, espaçamentos) continuam em cada tela.** Os tokens de tema são tarefa da Pessoa 2.
 - **As validações dos formulários existentes continuam nas telas.** A validação do perfil fica em `features/auth/domain/profileValidation.ts` e sua atualização em `features/auth/services/profileService.ts`; os testes ficam em `tests/` com nome terminado em `.test.mjs`.
 - **Os componentes com nome em inglês (`PriceForm`, `AdDetailsForm`) não foram renomeados.** Renomear só trocaria nomes, sem melhorar o código.
-- **A autorização não é global para toda a API.** Listagem, criação, edição e exclusão de ferramentas próprias usam token assinado e verificam a propriedade. As rotas de perfil e outras operações ainda não possuem autorização global.
+- **A autorização não é global para toda a API.** Cada rota declara se é pública ou exige token. Perfil, anúncios próprios, aluguéis e conversas são protegidos; listagens públicas continuam acessíveis sem login.
 - **O `ALLOWED_HOSTS` do Django continua com um IP fixo da rede local.** Ele é usado para testar no celular. Se o IP mudar, é preciso editar o `settings.py`.
 - **O Pillow não entrou no `requirements.txt`.** O modelo `Foto` usa `FileField`, que não precisa do Pillow. Se um dia virar `ImageField`, é só adicionar.
 - **A chave antiga do Django ainda aparece no histórico do Git.** Ela era só de desenvolvimento, mas cada pessoa deve gerar uma chave nova no seu `.env`.

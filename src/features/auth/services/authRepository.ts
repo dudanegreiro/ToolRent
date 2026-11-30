@@ -15,8 +15,8 @@ import type {
 export type AuthRepository = {
     cadastrar(dados: CadastroPayload): Promise<Usuario>;
     login(dados: LoginPayload): Promise<LoginResponse>;
-    buscarPorId(id: number): Promise<Usuario>;
-    atualizar(id: number, dados: AtualizarUsuarioPayload): Promise<Usuario>;
+    buscarPerfil(): Promise<Usuario>;
+    atualizarPerfil(dados: AtualizarUsuarioPayload): Promise<Usuario>;
     solicitarRedefinicao(dados: SolicitarRedefinicaoPayload): Promise<SolicitarRedefinicaoResponse>;
     redefinirSenha(dados: RedefinirSenhaPayload): Promise<RedefinirSenhaResponse>;
 };

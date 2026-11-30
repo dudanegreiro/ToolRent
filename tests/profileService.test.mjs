@@ -6,9 +6,9 @@ import { atualizarPerfil } from '../src/features/auth/services/profileService.ts
 function criarRepositorioUsuario() {
   return {
     chamadas: [],
-    async atualizar(usuarioId, dados) {
-      this.chamadas.push({ usuarioId, dados });
-      return { id: usuarioId, ...dados };
+    async atualizarPerfil(dados) {
+      this.chamadas.push({ dados });
+      return { id: 7, ...dados };
     },
   };
 }
@@ -17,16 +17,24 @@ test('alteração inválida do perfil não chama o repositório', async () => {
   const repository = criarRepositorioUsuario();
 
   await assert.rejects(
-    atualizarPerfil(repository, 1, { nome: ' ', telefone: '1199' }),
+    atualizarPerfil(repository, { nome: ' ', telefone: '1199' }),
     /Informe seu nome.*telefone/,
   );
   await assert.rejects(
-    atualizarPerfil(repository, 1, {
+    atualizarPerfil(repository, {
       nome: 'Caio',
       telefone: '11999999999',
       senha: 'curta',
     }),
     /pelo menos 8 caracteres/,
+  );
+  await assert.rejects(
+    atualizarPerfil(repository, {
+      nome: 'Caio',
+      telefone: '11999999999',
+      senha: 'senha-segura-123',
+    }),
+    /senha atual/,
   );
   assert.deepEqual(repository.chamadas, []);
 });
@@ -34,31 +42,36 @@ test('alteração inválida do perfil não chama o repositório', async () => {
 test('perfil válido envia nome, telefone e somente senha preenchida', async () => {
   const repository = criarRepositorioUsuario();
 
-  await atualizarPerfil(repository, 7, {
+  await atualizarPerfil(repository, {
     nome: 'Caio',
     telefone: '11999999999',
   });
   assert.deepEqual(repository.chamadas, [{
-    usuarioId: 7,
     dados: { nome: 'Caio', telefone: '11999999999' },
   }]);
 
-  await atualizarPerfil(repository, 7, {
+  await atualizarPerfil(repository, {
     nome: 'Caio',
     telefone: '11999999999',
     senha: 'senha123',
+    senha_atual: 'senha-atual',
   });
-  assert.equal(repository.chamadas[1].dados.senha, 'senha123');
+  assert.deepEqual(repository.chamadas[1].dados, {
+    nome: 'Caio',
+    telefone: '11999999999',
+    senha: 'senha123',
+    senha_atual: 'senha-atual',
+  });
 });
 
 test('falha da API propaga o erro sem alterar os dados recebidos', async () => {
   const dados = { nome: 'Caio', telefone: '11999999999' };
   const repository = {
-    async atualizar() {
+    async atualizarPerfil() {
       throw new Error('Falha ao salvar.');
     },
   };
 
-  await assert.rejects(atualizarPerfil(repository, 7, dados), /Falha ao salvar/);
+  await assert.rejects(atualizarPerfil(repository, dados), /Falha ao salvar/);
   assert.deepEqual(dados, { nome: 'Caio', telefone: '11999999999' });
 });

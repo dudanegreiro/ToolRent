@@ -113,7 +113,9 @@ ToolRent/
 │   ├── manage.py
 │   └── requirements.txt
 ├── docs/
-│   └── arquitetura.md        # Regras de pastas e decisões da equipe
+│   ├── api-contract.md       # Contrato atual entre o app e o backend
+│   ├── arquitetura.md        # Regras de pastas e decisões da equipe
+│   └── modelo-de-dados.md   # Relacionamentos e regras de integridade
 ├── src/
 │   ├── app/                  # Rotas do Expo Router (só reexportam as telas)
 │   ├── features/

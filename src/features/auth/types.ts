@@ -11,6 +11,7 @@ export type Usuario = {
 
 export type LoginResponse = Usuario & {
     token: string;
+    expira_em?: string;
 };
 
 export type CadastroPayload = {
@@ -30,6 +31,7 @@ export type AtualizarUsuarioPayload = {
     nome?: string;
     telefone?: string;
     senha?: string;
+    senha_atual?: string;
 };
 
 export type SolicitarRedefinicaoPayload = {

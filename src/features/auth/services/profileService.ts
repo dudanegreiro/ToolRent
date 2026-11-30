@@ -7,13 +7,8 @@ import type { AtualizarUsuarioPayload, Usuario } from '../types';
 
 export async function atualizarPerfil(
   repository: AuthRepository,
-  usuarioId: number,
   dados: AtualizarUsuarioPayload,
 ): Promise<Usuario> {
-  if (!Number.isInteger(usuarioId) || usuarioId <= 0) {
-    throw new Error('Não foi possível identificar o usuário logado.');
-  }
-
   const fields: ProfileField[] = ['nome', 'telefone', 'senha'];
   const errors = fields
     .filter((field) => dados[field] !== undefined)
@@ -24,5 +19,9 @@ export async function atualizarPerfil(
     throw new Error(errors.join(' '));
   }
 
-  return repository.atualizar(usuarioId, dados);
+  if (dados.senha?.trim() && !dados.senha_atual?.trim()) {
+    throw new Error('Informe sua senha atual para definir uma nova senha.');
+  }
+
+  return repository.atualizarPerfil(dados);
 }

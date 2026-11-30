@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 from django.contrib.auth.hashers import check_password, make_password
 from django.conf import settings
@@ -8,38 +8,32 @@ import re
 from decimal import Decimal, InvalidOperation
 from django.db import IntegrityError, transaction
 from django.db.models import Q
+from django.db.models import ProtectedError
 from django.shortcuts import get_object_or_404
 from ninja import File, NinjaAPI, Schema, UploadedFile
-from ninja.security import HttpBearer
 from ninja.errors import HttpError
 
+from toolrent.auth import TokenAuth, criar_token
 from toolrent.models import Aluguel, Categoria, Ferramenta, Foto, Localizacao, Negociacao, Usuario
+from toolrent.validacoes import (
+	RegraViolada,
+	normalizar_cpf,
+	normalizar_telefone,
+	somente_digitos,
+	validar_campos_ferramenta,
+	validar_email,
+	validar_nome_usuario,
+	validar_senha,
+)
 
 api = NinjaAPI()
-SESSION_TOKEN_MAX_AGE = 24 * 60 * 60
-SESSION_TOKEN_SALT = 'toolrent.api-session'
+usuario_bearer = TokenAuth()
+HASH_FALSO = make_password('senha-inexistente')
 
 
-class UsuarioBearer(HttpBearer):
-	def authenticate(self, request, token):
-		try:
-			dados = signing.loads(
-				token,
-				salt=SESSION_TOKEN_SALT,
-				max_age=SESSION_TOKEN_MAX_AGE,
-			)
-		except (BadSignature, SignatureExpired):
-			return None
-
-		if not isinstance(dados, dict):
-			return None
-		usuario_id = dados.get('usuario_id')
-		if type(usuario_id) is not int:
-			return None
-		return Usuario.objects.filter(id=usuario_id).first()
-
-
-usuario_bearer = UsuarioBearer()
+@api.exception_handler(RegraViolada)
+def regra_violada(request, exc):
+	return api.create_response(request, {'detail': str(exc)}, status=400)
 
 
 class UsuarioInput(Schema):
@@ -61,12 +55,14 @@ class UsuarioOutput(Schema):
 
 class LoginOutput(UsuarioOutput):
 	token: str
+	expira_em: datetime
 
 
 class UsuarioUpdateInput(Schema):
-	nome: str = None
-	telefone: str = None
-	senha: str = None
+	nome: str | None = None
+	telefone: str | None = None
+	senha: str | None = None
+	senha_atual: str | None = None
 
 
 class LoginInput(Schema):
@@ -117,20 +113,23 @@ class FerramentaInput(Schema):
 
 
 class FerramentaUpdateInput(Schema):
-	nome: str = None
-	marca: str = None
-	modelo: str = None
-	estado_conservacao: str = None
-	descricao: str = None
-	itens_inclusos: str = None
-	preco_diaria: float = None
-	preco_semanal: float = None
-	periodo_minimo: int = None
-	exige_caucao: bool = None
-	politica_cancelamento: str = None
-	entrega: bool = None
-	disponibilidade: bool = None
-	categoria_id: int = None
+	nome: str | None = None
+	marca: str | None = None
+	modelo: str | None = None
+	estado_conservacao: str | None = None
+	descricao: str | None = None
+	itens_inclusos: str | None = None
+	preco_diaria: float | None = None
+	preco_semanal: float | None = None
+	periodo_minimo: int | None = None
+	exige_caucao: bool | None = None
+	politica_cancelamento: str | None = None
+	endereco: str | None = None
+	bairro: str | None = None
+	cidade: str | None = None
+	entrega: bool | None = None
+	disponibilidade: bool | None = None
+	categoria_id: int | None = None
 
 
 class FerramentaOutput(Schema):
@@ -205,61 +204,62 @@ class NegociacaoOutput(Schema):
 	destinatario_nome: str
 
 
-@api.get('/usuarios', response=list[UsuarioOutput], tags=['Usuários'])
-def listar_usuarios(request):
-	return Usuario.objects.all()
+@api.get('/usuarios/me', response=UsuarioOutput, auth=usuario_bearer, tags=['Usuários'])
+def obter_perfil(request):
+	return request.auth
 
 
-@api.get('/usuarios/{usuario_id}', response=UsuarioOutput, tags=['Usuários'])
-def obter_usuario(request, usuario_id: int):
-	return get_object_or_404(Usuario, id=usuario_id)
-
-
-@api.patch('/usuarios/{usuario_id}', response=UsuarioOutput, tags=['Usuários'])
-def atualizar_usuario(request, usuario_id: int, payload: UsuarioUpdateInput):
-	usuario = get_object_or_404(Usuario, id=usuario_id)
+@api.patch('/usuarios/me', response=UsuarioOutput, auth=usuario_bearer, tags=['Usuários'])
+def atualizar_perfil(request, payload: UsuarioUpdateInput):
+	usuario = request.auth
+	alteracoes = {}
 
 	if payload.nome is not None:
-		if not payload.nome.strip():
-			raise HttpError(400, 'O nome não pode ficar vazio.')
-		usuario.nome = payload.nome.strip()
+		alteracoes['nome'] = validar_nome_usuario(payload.nome)
 
 	if payload.telefone is not None:
-		telefone = ''.join(ch for ch in payload.telefone if ch.isdigit())
-		if len(telefone) < 10:
-			raise HttpError(400, 'Informe um telefone válido com DDD e número.')
-		usuario.telefone = telefone
+		alteracoes['telefone'] = normalizar_telefone(payload.telefone)
 
-	if payload.senha is not None and payload.senha.strip():
-		nova_senha = payload.senha.strip()
-		if len(nova_senha) < 8:
-			raise HttpError(400, 'Use pelo menos 8 caracteres para a nova senha.')
-		usuario.senha = make_password(nova_senha)
+	if payload.senha is not None:
+		if not payload.senha_atual:
+			raise HttpError(400, 'Informe a senha atual para definir uma nova senha.')
+		if not check_password(payload.senha_atual, usuario.senha):
+			raise HttpError(400, 'A senha atual está incorreta.')
+		alteracoes['senha'] = make_password(validar_senha(payload.senha))
 
-	usuario.save()
+	for campo, valor in alteracoes.items():
+		setattr(usuario, campo, valor)
+	if alteracoes:
+		usuario.save(update_fields=list(alteracoes))
 	return usuario
 
 
 @api.post('/usuarios', response=UsuarioOutput, tags=['Usuários'])
 def criar_usuario(request, payload: UsuarioInput):
-	email = payload.email.strip().lower()
-	if not re.match(r'^[^\s@]+@[^\s@]+\.[^\s@]+$', email):
-		raise HttpError(400, 'Informe um e-mail válido, por exemplo: nome@email.com.')
-	if len(payload.senha.strip()) < 8:
-		raise HttpError(400, 'Use pelo menos 8 caracteres para a senha.')
+	nome = validar_nome_usuario(payload.nome)
+	email = validar_email(payload.email)
+	cpf = normalizar_cpf(payload.cpf)
+	telefone = normalizar_telefone(payload.telefone)
+	senha = validar_senha(payload.senha)
+	if any(
+		somente_digitos(cpf_existente or '') == cpf
+		for cpf_existente in Usuario.objects.exclude(cpf__isnull=True).values_list('cpf', flat=True)
+	):
+		raise HttpError(400, 'Este CPF já está cadastrado. Faça login ou utilize outro CPF.')
 	try:
-		return Usuario.objects.create(
-			nome=payload.nome,
-			email=email,
-			cpf=payload.cpf,
-			senha=make_password(payload.senha),
-			telefone=payload.telefone,
-			data_cadastro=date.today(),
-		)
-	except IntegrityError as exc:
-		if Usuario.objects.filter(cpf=payload.cpf).exists():
+		with transaction.atomic():
+			return Usuario.objects.create(
+				nome=nome,
+				email=email,
+				cpf=cpf,
+				senha=make_password(senha),
+				telefone=telefone,
+				data_cadastro=date.today(),
+			)
+	except IntegrityError:
+		if Usuario.objects.filter(cpf=cpf).exists():
 			raise HttpError(400, 'Este CPF já está cadastrado. Faça login ou utilize outro CPF.')
-		if Usuario.objects.filter(email=payload.email).exists():
+		if Usuario.objects.filter(email=email).exists():
 			raise HttpError(400, 'Este e-mail já está cadastrado. Faça login ou utilize outro e-mail.')
 		raise HttpError(400, 'Não foi possível concluir o cadastro. Verifique os dados e tente novamente.')
 
@@ -268,9 +268,11 @@ def criar_usuario(request, payload: UsuarioInput):
 def login(request, payload: LoginInput):
 	usuario = Usuario.objects.filter(email=payload.email.strip().lower()).first()
 
-	if usuario is None or not check_password(payload.senha, usuario.senha):
+	senha_correta = check_password(payload.senha, usuario.senha if usuario else HASH_FALSO)
+	if usuario is None or not senha_correta:
 		raise HttpError(401, 'E-mail ou senha inválidos.')
 
+	token, expira_em = criar_token(usuario)
 	return {
 		'id': usuario.id,
 		'nome': usuario.nome,
@@ -278,10 +280,8 @@ def login(request, payload: LoginInput):
 		'cpf': usuario.cpf,
 		'telefone': usuario.telefone,
 		'data_cadastro': usuario.data_cadastro,
-		'token': signing.dumps(
-			{'usuario_id': usuario.id},
-			salt=SESSION_TOKEN_SALT,
-		),
+		'token': token,
+		'expira_em': expira_em,
 	}
 
 
@@ -481,37 +481,36 @@ def criar_ferramenta(request, payload: FerramentaInput):
 	if categoria is None:
 		raise HttpError(400, 'Categoria não encontrada. Selecione uma categoria válida para continuar.')
 
-	if payload.periodo_minimo < 1:
-		raise HttpError(400, 'O período mínimo deve ser maior que zero.')
+	campos = validar_campos_ferramenta(payload.dict())
 
 	with transaction.atomic():
 		ferramenta = Ferramenta.objects.create(
-			nome=payload.nome,
-			marca=payload.marca,
-			modelo=payload.modelo,
-			estado_conservacao=payload.estado_conservacao,
-			descricao=payload.descricao,
-			itens_inclusos=payload.itens_inclusos,
-			preco_diaria=payload.preco_diaria,
-			preco_semanal=payload.preco_semanal,
-			periodo_minimo=payload.periodo_minimo,
-			exige_caucao=payload.exige_caucao,
-			politica_cancelamento=payload.politica_cancelamento,
-			entrega=payload.entrega,
-			disponibilidade=payload.disponibilidade,
+			nome=campos['nome'],
+			marca=campos['marca'],
+			modelo=campos['modelo'],
+			estado_conservacao=campos['estado_conservacao'],
+			descricao=campos['descricao'],
+			itens_inclusos=campos['itens_inclusos'],
+			preco_diaria=campos['preco_diaria'],
+			preco_semanal=campos['preco_semanal'],
+			periodo_minimo=campos['periodo_minimo'],
+			exige_caucao=campos['exige_caucao'],
+			politica_cancelamento=campos['politica_cancelamento'],
+			entrega=campos['entrega'],
+			disponibilidade=campos['disponibilidade'],
 			data_cadastro=date.today(),
 			usuario=request.auth,
 			categoria=categoria,
 		)
 
 		Localizacao.objects.create(
-			endereco=payload.endereco,
-			bairro=payload.bairro,
-			cidade=payload.cidade,
-			entrega=payload.entrega,
+			endereco=campos['endereco'],
+			bairro=campos['bairro'],
+			cidade=campos['cidade'],
+			entrega=campos['entrega'],
 			ferramenta=ferramenta,
 		)
-		for url in payload.fotos:
+		for url in campos['fotos']:
 			if not url or url.startswith('blob:'):
 				continue
 			foto = Foto.objects.filter(url=url, ferramenta__isnull=True).first()
@@ -523,65 +522,51 @@ def criar_ferramenta(request, payload: FerramentaInput):
 
 	return serializar_ferramenta(request, ferramenta)
 
+
 @api.patch('/ferramentas/{ferramenta_id}', response=FerramentaOutput, auth=usuario_bearer, tags=['Ferramentas'])
 def atualizar_ferramenta(request, ferramenta_id: int, payload: FerramentaUpdateInput):
 	ferramenta = get_object_or_404(Ferramenta, id=ferramenta_id, usuario=request.auth)
+	campos_enviados = {
+		campo: valor
+		for campo, valor in payload.dict(exclude_unset=True).items()
+		if valor is not None
+	}
+	campos = validar_campos_ferramenta(campos_enviados)
+	categoria_id = campos.pop('categoria_id', None)
+	campos_localizacao = {
+		campo: campos.pop(campo)
+		for campo in ('endereco', 'bairro', 'cidade')
+		if campo in campos
+	}
+	categoria = (
+		get_object_or_404(Categoria, id=categoria_id)
+		if categoria_id is not None
+		else None
+	)
 
-	if payload.nome is not None:
-		if not payload.nome.strip():
-			raise HttpError(400, 'O nome do anúncio não pode ficar vazio.')
-		ferramenta.nome = payload.nome.strip()
+	with transaction.atomic():
+		for campo, valor in campos.items():
+			setattr(ferramenta, campo, valor)
+		if categoria is not None:
+			ferramenta.categoria = categoria
+		ferramenta.save()
 
-	if payload.marca is not None:
-		ferramenta.marca = payload.marca.strip()
-
-	if payload.modelo is not None:
-		ferramenta.modelo = payload.modelo.strip()
-
-	if payload.estado_conservacao is not None:
-		ferramenta.estado_conservacao = payload.estado_conservacao.strip()
-
-	if payload.descricao is not None:
-		if not payload.descricao.strip():
-			raise HttpError(400, 'A descrição não pode ficar vazia.')
-		ferramenta.descricao = payload.descricao.strip()
-
-	if payload.itens_inclusos is not None:
-		ferramenta.itens_inclusos = payload.itens_inclusos.strip()
-
-	if payload.preco_diaria is not None:
-		if payload.preco_diaria <= 0:
-			raise HttpError(400, 'A diária precisa ser maior que zero.')
-		ferramenta.preco_diaria = payload.preco_diaria
-
-	if payload.preco_semanal is not None:
-		if payload.preco_semanal < 0:
-			raise HttpError(400, 'O valor semanal não pode ser negativo.')
-		ferramenta.preco_semanal = payload.preco_semanal
-
-	if payload.periodo_minimo is not None:
-		if payload.periodo_minimo < 1:
-			raise HttpError(400, 'O período mínimo deve ser maior que zero.')
-		ferramenta.periodo_minimo = payload.periodo_minimo
-
-	if payload.exige_caucao is not None:
-		ferramenta.exige_caucao = payload.exige_caucao
-
-	if payload.politica_cancelamento is not None:
-		ferramenta.politica_cancelamento = payload.politica_cancelamento
-
-	if payload.entrega is not None:
-		ferramenta.entrega = payload.entrega
-		Localizacao.objects.filter(ferramenta=ferramenta).update(entrega=payload.entrega)
-
-	if payload.disponibilidade is not None:
-		ferramenta.disponibilidade = payload.disponibilidade
-
-	if payload.categoria_id is not None:
-		categoria = get_object_or_404(Categoria, id=payload.categoria_id)
-		ferramenta.categoria = categoria
-
-	ferramenta.save()
+		if campos_localizacao or 'entrega' in campos:
+			localizacao = Localizacao.objects.filter(ferramenta=ferramenta).first()
+			if localizacao is None:
+				Localizacao.objects.create(
+					endereco=campos_localizacao.get('endereco', ''),
+					bairro=campos_localizacao.get('bairro', ''),
+					cidade=campos_localizacao.get('cidade', ''),
+					entrega=campos.get('entrega', ferramenta.entrega),
+					ferramenta=ferramenta,
+				)
+			else:
+				for campo, valor in campos_localizacao.items():
+					setattr(localizacao, campo, valor)
+				if 'entrega' in campos:
+					localizacao.entrega = campos['entrega']
+				localizacao.save()
 	return serializar_ferramenta(request, ferramenta)
 
 
@@ -798,5 +783,11 @@ def enviar_negociacao(request, aluguel_id: int, payload: NegociacaoInput):
 @api.delete('/ferramentas/{ferramenta_id}', auth=usuario_bearer, tags=['Ferramentas'])
 def excluir_ferramenta(request, ferramenta_id: int):
 	ferramenta = get_object_or_404(Ferramenta, id=ferramenta_id, usuario=request.auth)
-	ferramenta.delete()
+	try:
+		ferramenta.delete()
+	except ProtectedError:
+		raise HttpError(
+			409,
+			'Este anúncio possui aluguéis e não pode ser excluído. Marque-o como indisponível.',
+		)
 	return {'sucesso': True}

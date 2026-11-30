@@ -11,6 +11,7 @@ import {
 test('nome obrigatório é validado depois de remover espaços', () => {
   assert.equal(validarNomePerfil('   '), 'Informe seu nome.');
   assert.equal(validarNomePerfil(' Caio '), '');
+  assert.notEqual(validarNomePerfil('a'.repeat(101)), '');
   assert.equal(validarCampoPerfil('nome', ''), 'Informe seu nome.');
 });
 
