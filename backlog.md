@@ -240,6 +240,14 @@ Como usuário com tecnologia assistiva, quero navegar e preencher formulários c
 ### US40 — Garantir responsividade
 Como usuário de diferentes telas, quero usar o aplicativo sem cortes ou overflow.
 
+**Origem:** RNF01, RNF03, RNF04, RNF06 e US40.
+
+**Critério verificável:** fluxos principais continuam utilizáveis em viewports pequenos, médios e grandes, em web e mobile; não há conteúdo cortado, overflow horizontal ou teclado cobrindo campos. Filtros e ações possuem alvos utilizáveis de pelo menos 44 pontos.
+
+**Evidência:** checklist e procedimento em `docs/auditoria-responsividade.md`; teste estático em `tests/responsividade.test.mjs`; ajuste dos filtros e ações de reenvio para alvos de 44 pontos; telas de solicitação e conversa usam `KeyboardAvoidingView`.
+
+**Estado desta entrega:** auditoria documental preparada; teste com participante externo continua pendente, pois deve ser conduzido por pessoa que não participou do desenvolvimento.
+
 ### US41 — Garantir segurança
 Como usuário, quero que dados sensíveis e ações sejam protegidos no cliente e no servidor.
 

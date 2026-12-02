@@ -1,4 +1,6 @@
 import { authHttp } from '@/features/auth/api/authHttp';
+import { useSession } from '@/features/auth/useSession';
+import { resolvePostAuthDestination } from '@/features/auth/domain/sessionPolicy';
 import { theme } from '@/theme';
 import { Href, useRouter } from 'expo-router';
 import { useState } from 'react';
@@ -43,8 +45,13 @@ const formatarCpf = (value: string) => {
     return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
 };
 
-export default function CadastroForm() {
+type CadastroFormProps = {
+    returnTo?: string;
+};
+
+export default function CadastroForm({ returnTo }: CadastroFormProps) {
     const router = useRouter();
+    const { login } = useSession();
     const [etapa, setEtapa] = useState(1);
     const [nome, setNome] = useState('');
     const [email, setEmail] = useState('');
@@ -122,6 +129,7 @@ export default function CadastroForm() {
 
             setCarregando(true);
 
+            let contaCriada = false;
             try {
                 await authHttp.cadastrar({
                     nome: nome.trim(),
@@ -131,13 +139,23 @@ export default function CadastroForm() {
                     senha,
                 });
 
+                contaCriada = true;
+                await login(email.trim().toLowerCase(), senha);
                 setCadastroRealizado(true);
-                setMensagem('Cadastro realizado com sucesso! Redirecionando para login...');
-                Alert.alert('Cadastro realizado', 'Sua conta foi criada com sucesso!');
-
-                await new Promise((resolve) => setTimeout(resolve, 1500));
-                router.replace('/login' as Href);
+                router.replace(resolvePostAuthDestination(returnTo) as Href);
             } catch (error) {
+                if (contaCriada) {
+                    router.replace({
+                        pathname: '/login',
+                        params: {
+                            ...(returnTo ? { returnTo } : {}),
+                            ...(returnTo ? { authRequired: 'true' } : {}),
+                            cadastroConcluido: 'true',
+                        },
+                    } as Href);
+                    return;
+                }
+
                 const message = error instanceof Error
                     ? error.message
                     : 'Não foi possível realizar o cadastro.';

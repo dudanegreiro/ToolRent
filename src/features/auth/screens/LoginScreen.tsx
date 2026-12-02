@@ -1,5 +1,5 @@
 import { useSession } from '@/features/auth/useSession';
-import { useRouter } from 'expo-router';
+import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
     Alert,
@@ -17,10 +17,21 @@ import {
     RegisterLink,
 } from '@/features/auth/components';
 import { isEmailValid } from '@/features/auth/domain/passwordValidation';
+import { resolvePostAuthDestination } from '@/features/auth/domain/sessionPolicy';
 
 export default function Login() {
   const router = useRouter();
+  const { returnTo, authRequired, cadastroConcluido } = useLocalSearchParams<{
+    returnTo?: string | string[];
+    authRequired?: string | string[];
+    cadastroConcluido?: string | string[];
+  }>();
   const { login } = useSession();
+  const destino = resolvePostAuthDestination(returnTo);
+  const acessoNecessario = (Array.isArray(authRequired) ? authRequired[0] : authRequired) === 'true';
+  const cadastroConcluidoComSucesso = (
+    Array.isArray(cadastroConcluido) ? cadastroConcluido[0] : cadastroConcluido
+  ) === 'true';
 
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
@@ -69,7 +80,7 @@ export default function Login() {
       const session = await login(emailNormalizado, senhaNormalizada);
 
       Alert.alert('Login realizado!', `Bem-vindo ao ToolRent, ${session.nome}!`);
-      router.replace('/home');
+      router.replace(destino as Href);
     } catch (error) {
       const message = error instanceof Error
         ? error.message
@@ -102,6 +113,14 @@ export default function Login() {
             <Text style={styles.text}>Entre na sua conta para alugar ou anunciar ferramentas.</Text>
           </View>
 
+          {(acessoNecessario || cadastroConcluidoComSucesso) && (
+            <Text style={styles.accessMessage}>
+              {cadastroConcluidoComSucesso
+                ? 'Cadastro realizado. Entre para continuar com a ação.'
+                : 'Para realizar esta ação é necessário entrar ou criar uma conta.'}
+            </Text>
+          )}
+
           <LoginForm
             email={email}
             onEmailChange={handleEmailChange}
@@ -115,7 +134,10 @@ export default function Login() {
             errorMessage={erroLogin}
           />
 
-          <RegisterLink />
+          <RegisterLink
+            returnTo={destino === '/home' ? undefined : destino}
+            authRequired={acessoNecessario}
+          />
 
           <FooterText />
         </View>
@@ -147,6 +169,16 @@ const styles = StyleSheet.create({
     color: '#6B7280',
     marginTop: 8,
     lineHeight: 22,
+  },
+  accessMessage: {
+    backgroundColor: '#FFF1E8',
+    borderColor: '#F4C7A8',
+    borderRadius: 10,
+    borderWidth: 1,
+    color: '#6A350D',
+    lineHeight: 21,
+    marginBottom: 16,
+    padding: 12,
   },
 
   scrollContainer: {

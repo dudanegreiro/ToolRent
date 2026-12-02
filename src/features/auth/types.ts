@@ -4,7 +4,7 @@ export type Usuario = {
     id: number;
     nome: string;
     email: string;
-    cpf: string;
+    cpf: string | null;
     telefone: string;
     data_cadastro: string;
 };

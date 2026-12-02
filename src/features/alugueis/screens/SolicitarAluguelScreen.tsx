@@ -3,6 +3,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
+    KeyboardAvoidingView,
+    Platform,
     SafeAreaView,
     ScrollView,
     StyleSheet,
@@ -118,8 +120,13 @@ export default function SolicitarAluguelScreen() {
     };
 
     return (
-        <SafeAreaView style={styles.container}>
-            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <KeyboardAvoidingView
+            style={styles.container}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            keyboardVerticalOffset={0}
+        >
+            <SafeAreaView style={styles.safeArea}>
+                <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
                 <View style={styles.header}>
                     <TouchableOpacity
                         style={styles.backButton}
@@ -240,8 +247,9 @@ export default function SolicitarAluguelScreen() {
                         )}
                     </View>
                 ) : null}
-            </ScrollView>
-        </SafeAreaView>
+                </ScrollView>
+            </SafeAreaView>
+        </KeyboardAvoidingView>
     );
 }
 
@@ -249,6 +257,10 @@ const styles = StyleSheet.create({
     container: {
         backgroundColor: '#F5F7FA',
         flex: 1,
+    },
+    safeArea: {
+        flex: 1,
+        width: '100%',
     },
     content: {
         padding: 20,

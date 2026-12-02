@@ -1,11 +1,14 @@
 import { descreverPolitica } from '@/features/ferramentas/domain/politicaCancelamento';
 import { ferramentaHttp } from '@/features/ferramentas/api/ferramentaHttp';
+import { useCategorias } from '@/features/ferramentas/hooks/useCategorias';
+import ToolArtwork from '@/features/ferramentas/components/ToolArtwork';
 import { goBackOrHome } from '@/shared/navigation';
 import { useSession } from '@/features/auth/useSession';
+import { isSessionExpired } from '@/shared/sessionPolicy';
 import type { Ferramenta } from '@/features/ferramentas/types';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Href, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
     Alert,
     ActivityIndicator,
@@ -39,7 +42,6 @@ type ToolDetailParams = {
     categoria_id?: string;
     categoria_nome?: string;
     usuario_id?: string;
-    fotos?: string;
     editar?: string;
 };
 
@@ -61,31 +63,47 @@ type FormValues = {
 
 function ToolImageGallery({
     fotoUrls,
+    tool,
+    categoryName,
     selectedImageIndex,
     onSelect,
     onNext,
     onPrevious,
 }: {
     fotoUrls: string[];
+    tool: Pick<Ferramenta, 'nome' | 'fotos'>;
+    categoryName: string;
     selectedImageIndex: number;
     onSelect: (index: number) => void;
     onNext: () => void;
     onPrevious: () => void;
 }) {
     const cover = fotoUrls[selectedImageIndex] ?? fotoUrls[0];
+    const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null);
     const canGoPrevious = fotoUrls.length > 1 && selectedImageIndex > 0;
     const canGoNext = fotoUrls.length > 1 && selectedImageIndex < fotoUrls.length - 1;
+
+    useEffect(() => {
+        setFailedPhotoUrl(null);
+    }, [fotoUrls]);
 
     return (
         <>
             <View style={styles.imageStage}>
-                {cover ? (
-                    <Image source={{ uri: cover }} style={styles.cover} resizeMode="cover" />
+                {cover && cover !== failedPhotoUrl ? (
+                    <Image
+                        source={{ uri: cover }}
+                        style={styles.cover}
+                        resizeMode="cover"
+                        onError={() => setFailedPhotoUrl(cover)}
+                    />
                 ) : (
-                    <View style={styles.coverPlaceholder}>
-                        <MaterialCommunityIcons name="wrench-outline" size={42} color="#E85D04" />
-                        <Text style={styles.placeholderText}>Sem foto disponível</Text>
-                    </View>
+                    <ToolArtwork
+                        tool={tool}
+                        categoryName={categoryName}
+                        showCategory={false}
+                        showIllustrativeBadge={false}
+                    />
                 )}
 
                 {fotoUrls.length > 1 && (
@@ -431,14 +449,14 @@ function toToolDetailParams(tool: Ferramenta): ToolDetailParams {
         status_aprovacao: tool.status_aprovacao,
         categoria_id: String(tool.categoria_id),
         usuario_id: String(tool.usuario_id),
-        fotos: JSON.stringify(tool.fotos.map((foto) => foto.url)),
     };
 }
 
 export default function FerramentaDetalhes() {
     const router = useRouter();
     const params = useLocalSearchParams<ToolDetailParams>();
-    const { session } = useSession();
+    const { session, requestAuthentication } = useSession();
+    const { categories } = useCategorias();
     const [selectedImageIndex, setSelectedImageIndex] = useState(0);
     const [loadingTool, setLoadingTool] = useState(true);
     const [toolLoadError, setToolLoadError] = useState<string | null>(null);
@@ -447,7 +465,17 @@ export default function FerramentaDetalhes() {
     const isOwner = Boolean(session?.usuarioId)
         && loadedTool !== null
         && String(session?.usuarioId) === String(loadedTool.usuario_id);
-    const detailParams = loadedTool ? toToolDetailParams(loadedTool) : params;
+    const categoryId = Number(loadedTool?.categoria_id ?? params.categoria_id);
+    const categoryName = categories.find((category) => category.id === categoryId)?.nome
+        ?? params.categoria_nome
+        ?? 'Ferramentas';
+    const detailParams = loadedTool
+        ? { ...toToolDetailParams(loadedTool), categoria_nome: categoryName }
+        : params;
+    const imageTool = {
+        nome: detailParams.nome ?? 'Ferramenta',
+        fotos: loadedTool?.fotos ?? [],
+    };
     const [isEditing, setIsEditing] = useState(false);
     const [saving, setSaving] = useState(false);
     const [form, setForm] = useState({
@@ -555,31 +583,16 @@ export default function FerramentaDetalhes() {
         detailParams.politica_cancelamento,
     ]);
 
-    const fotoUrls = (() => {
-        if (!detailParams.fotos) {
-            return [] as string[];
-        }
-
-        try {
-            const parsed = JSON.parse(detailParams.fotos) as string[] | string;
-            const values = Array.isArray(parsed)
-                ? parsed
-                : String(parsed)
-                    .split('|')
-                    .map((value) => value.trim());
-
-            return values.filter((value): value is string => Boolean(value) && !value.startsWith('blob:') && value.startsWith('http'));
-        } catch {
-            return String(detailParams.fotos)
-                .split('|')
-                .map((value) => value.trim())
-                .filter((value): value is string => Boolean(value) && !value.startsWith('blob:') && value.startsWith('http'));
-        }
-    })();
+    const fotoUrls = useMemo(
+        () => (loadedTool?.fotos ?? [])
+            .map((foto) => foto.url)
+            .filter((url) => url.startsWith('http') && !url.startsWith('blob:')),
+        [loadedTool?.fotos],
+    );
 
     useEffect(() => {
         setSelectedImageIndex(0);
-    }, [detailParams.fotos]);
+    }, [fotoUrls]);
 
     useEffect(() => {
         if (params.editar === 'true' && isOwner) {
@@ -730,6 +743,8 @@ export default function FerramentaDetalhes() {
 
                 <ToolImageGallery
                     fotoUrls={fotoUrls}
+                    tool={imageTool}
+                    categoryName={categoryName}
                     selectedImageIndex={selectedImageIndex}
                     onSelect={setSelectedImageIndex}
                     onNext={goToNextImage}
@@ -762,10 +777,20 @@ export default function FerramentaDetalhes() {
                         {!isOwner && detailParams.disponibilidade !== 'false' && (
                             <TouchableOpacity
                                 style={styles.rentButton}
-                                onPress={() => router.push({
-                                    pathname: '/solicitar-aluguel',
-                                    params: { id: detailParams.id },
-                                } as Href)}
+                                onPress={() => {
+                                    if (!session || isSessionExpired(session.expiresAt)) {
+                                        const returnTo = detailParams.id
+                                            ? `/ferramenta-detalhes?id=${encodeURIComponent(detailParams.id)}`
+                                            : '/home';
+                                        requestAuthentication(returnTo);
+                                        return;
+                                    }
+
+                                    router.push({
+                                        pathname: '/solicitar-aluguel',
+                                        params: { id: detailParams.id },
+                                    } as Href);
+                                }}
                                 activeOpacity={0.85}
                                 accessibilityRole="button"
                             >
@@ -844,6 +869,9 @@ const styles = StyleSheet.create({
         fontWeight: '700',
     },
     imageStage: {
+        borderRadius: 16,
+        height: 220,
+        overflow: 'hidden',
         position: 'relative',
     },
     cover: {
@@ -867,20 +895,6 @@ const styles = StyleSheet.create({
     },
     navButtonRight: {
         right: 12,
-    },
-    coverPlaceholder: {
-        alignItems: 'center',
-        backgroundColor: '#FFF1E8',
-        borderRadius: 16,
-        height: 220,
-        justifyContent: 'center',
-        width: '100%',
-    },
-    placeholderText: {
-        color: '#1F3D4A',
-        fontSize: 14,
-        fontWeight: '600',
-        marginTop: 10,
     },
     galleryRow: {
         flexDirection: 'row',
