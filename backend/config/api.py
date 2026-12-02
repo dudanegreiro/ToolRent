@@ -13,7 +13,7 @@ from ninja import File, NinjaAPI, Schema, UploadedFile
 from ninja.security import HttpBearer
 from ninja.errors import HttpError
 
-from toolrent.models import Aluguel, Categoria, Ferramenta, Foto, Localizacao, Negociacao, Usuario
+from toolrent.models import Aluguel, Categoria, Favorito, Ferramenta, Foto, Localizacao, Negociacao, Usuario
 
 api = NinjaAPI()
 SESSION_TOKEN_MAX_AGE = 24 * 60 * 60
@@ -54,7 +54,7 @@ class UsuarioOutput(Schema):
 	id: int
 	nome: str
 	email: str
-	cpf: str
+	cpf: str | None
 	telefone: str
 	data_cadastro: date
 
@@ -152,7 +152,17 @@ class FerramentaOutput(Schema):
 	data_cadastro: date
 	usuario_id: int
 	categoria_id: int
+	bairro: str
+	cidade: str
 	fotos: list['FotoOutput']
+
+
+class FavoritoOutput(Schema):
+	ferramenta_id: int
+
+
+class FavoritoChangeOutput(Schema):
+	sucesso: bool
 
 
 class FotoOutput(Schema):
@@ -205,19 +215,23 @@ class NegociacaoOutput(Schema):
 	destinatario_nome: str
 
 
-@api.get('/usuarios', response=list[UsuarioOutput], tags=['Usuários'])
+@api.get('/usuarios', response=list[UsuarioOutput], auth=usuario_bearer, tags=['Usuários'])
 def listar_usuarios(request):
-	return Usuario.objects.all()
+	return [request.auth]
 
 
-@api.get('/usuarios/{usuario_id}', response=UsuarioOutput, tags=['Usuários'])
+@api.get('/usuarios/{usuario_id}', response=UsuarioOutput, auth=usuario_bearer, tags=['Usuários'])
 def obter_usuario(request, usuario_id: int):
-	return get_object_or_404(Usuario, id=usuario_id)
+	if usuario_id != request.auth.id:
+		raise HttpError(404, 'Usuário não encontrado.')
+	return request.auth
 
 
-@api.patch('/usuarios/{usuario_id}', response=UsuarioOutput, tags=['Usuários'])
+@api.patch('/usuarios/{usuario_id}', response=UsuarioOutput, auth=usuario_bearer, tags=['Usuários'])
 def atualizar_usuario(request, usuario_id: int, payload: UsuarioUpdateInput):
-	usuario = get_object_or_404(Usuario, id=usuario_id)
+	if usuario_id != request.auth.id:
+		raise HttpError(404, 'Usuário não encontrado.')
+	usuario = request.auth
 
 	if payload.nome is not None:
 		if not payload.nome.strip():
@@ -338,14 +352,35 @@ def listar_categorias(request):
 	return Categoria.objects.all()
 
 
-@api.post('/categorias', response=CategoriaOutput, tags=['Categorias'])
+@api.post('/categorias', response=CategoriaOutput, auth=usuario_bearer, tags=['Categorias'])
 def criar_categoria(request, payload: CategoriaInput):
 	return Categoria.objects.create(**payload.dict())
 
 
+@api.get('/favoritos', response=list[FavoritoOutput], auth=usuario_bearer, tags=['Favoritos'])
+def listar_favoritos(request):
+	return [
+		{'ferramenta_id': ferramenta_id}
+		for ferramenta_id in Favorito.objects.filter(usuario=request.auth).values_list('ferramenta_id', flat=True)
+	]
+
+
+@api.put('/favoritos/{ferramenta_id}', response=FavoritoOutput, auth=usuario_bearer, tags=['Favoritos'])
+def adicionar_favorito(request, ferramenta_id: int):
+	ferramenta = get_object_or_404(Ferramenta, id=ferramenta_id)
+	Favorito.objects.get_or_create(usuario=request.auth, ferramenta=ferramenta)
+	return {'ferramenta_id': ferramenta.id}
+
+
+@api.delete('/favoritos/{ferramenta_id}', response=FavoritoChangeOutput, auth=usuario_bearer, tags=['Favoritos'])
+def remover_favorito(request, ferramenta_id: int):
+	Favorito.objects.filter(usuario=request.auth, ferramenta_id=ferramenta_id).delete()
+	return {'sucesso': True}
+
+
 @api.get('/ferramentas', response=list[FerramentaOutput], tags=['Ferramentas'])
 def listar_ferramentas(request):
-	ferramentas = Ferramenta.objects.select_related('usuario', 'categoria').prefetch_related('fotos')
+	ferramentas = Ferramenta.objects.select_related('usuario', 'categoria').prefetch_related('fotos', 'localizacoes')
 
 	texto = request.GET.get('texto', '').strip()
 	categoria_id = request.GET.get('categoria_id', '').strip()
@@ -419,7 +454,7 @@ def listar_minhas_ferramentas(request):
 		Ferramenta.objects
 		.filter(usuario=request.auth)
 		.select_related('usuario', 'categoria')
-		.prefetch_related('fotos')
+		.prefetch_related('fotos', 'localizacoes')
 	)
 	return [serializar_ferramenta(request, ferramenta) for ferramenta in ferramentas]
 
@@ -431,6 +466,9 @@ def serializar_ferramenta(request, ferramenta):
 		if not url or url.startswith('blob:'):
 			continue
 		fotos.append({'id': foto.id, 'url': request.build_absolute_uri(url) if not url.startswith('http') else url})
+
+	localizacoes = list(ferramenta.localizacoes.all())
+	localizacao = localizacoes[0] if localizacoes else None
 
 	return {
 		'id': ferramenta.id,
@@ -451,6 +489,8 @@ def serializar_ferramenta(request, ferramenta):
 		'data_cadastro': ferramenta.data_cadastro,
 		'usuario_id': ferramenta.usuario_id,
 		'categoria_id': ferramenta.categoria_id,
+		'bairro': localizacao.bairro if localizacao else '',
+		'cidade': localizacao.cidade if localizacao else '',
 		'fotos': fotos,
 	}
 
@@ -458,13 +498,13 @@ def serializar_ferramenta(request, ferramenta):
 @api.get('/ferramentas/{ferramenta_id}', response=FerramentaOutput, tags=['Ferramentas'])
 def obter_ferramenta(request, ferramenta_id: int):
 	ferramenta = get_object_or_404(
-		Ferramenta.objects.select_related('usuario', 'categoria').prefetch_related('fotos'),
+		Ferramenta.objects.select_related('usuario', 'categoria').prefetch_related('fotos', 'localizacoes'),
 		id=ferramenta_id,
 	)
 	return serializar_ferramenta(request, ferramenta)
 
 
-@api.post('/fotos', response=FotoOutput, tags=['Fotos'])
+@api.post('/fotos', response=FotoOutput, auth=usuario_bearer, tags=['Fotos'])
 def enviar_foto(request, arquivo: UploadedFile = File(...)):
 	foto = Foto.objects.create(arquivo=arquivo)
 	foto.url = request.build_absolute_uri(foto.arquivo.url)

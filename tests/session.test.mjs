@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { shouldRedirectToLogin } from '../src/features/auth/domain/sessionPolicy.ts';
+import {
+    getProtectedReturnTo,
+    isPrivateRoute,
+    resolvePostAuthDestination,
+} from '../src/features/auth/domain/sessionPolicy.ts';
 import { isSessionExpired, SESSION_DURATION_MS } from '../src/shared/sessionPolicy.ts';
 
 test('sessão local tem validade de 24 horas', () => {
@@ -18,12 +22,7 @@ test('prazo ausente ou inválido é considerado expirado', () => {
     assert.equal(isSessionExpired(Number.POSITIVE_INFINITY), true);
 });
 
-test('sessão expirada redireciona de uma rota privada para login', () => {
-    const activeSession = !isSessionExpired(1_000, 1_000);
-    assert.equal(shouldRedirectToLogin(['meus-anuncios'], activeSession), true);
-});
-
-test('rotas de perfil, anúncios próprios, aluguéis e publicação exigem sessão', () => {
+test('rotas de perfil, anúncios próprios, aluguéis e publicação são privadas', () => {
     for (const route of [
         'perfil',
         'meus-anuncios',
@@ -37,13 +36,45 @@ test('rotas de perfil, anúncios próprios, aluguéis e publicação exigem sess
         'anuncio-localizacao',
         'anuncio-revisao',
     ]) {
-        assert.equal(shouldRedirectToLogin([route], false), true, `${route} deve exigir sessão`);
-        assert.equal(shouldRedirectToLogin([route], true), false, `${route} deve aceitar sessão ativa`);
+        assert.equal(isPrivateRoute([route]), true, `${route} deve exigir sessão`);
     }
 });
 
 test('rotas públicas continuam disponíveis sem sessão', () => {
-    for (const route of ['home', 'login', 'cadastro', 'ferramenta-detalhes']) {
-        assert.equal(shouldRedirectToLogin([route], false), false, `${route} deve continuar pública`);
+    for (const route of [
+        'home',
+        'login',
+        'cadastro',
+        'ferramenta-detalhes',
+        'categorias',
+        'buscar-ferramentas',
+    ]) {
+        assert.equal(isPrivateRoute([route]), false, `${route} deve continuar pública`);
     }
+});
+
+test('ação protegida preserva os parâmetros para continuar após autenticação', () => {
+    assert.equal(
+        getProtectedReturnTo('/solicitar-aluguel', { id: '42' }),
+        '/solicitar-aluguel?id=42',
+    );
+    assert.equal(
+        resolvePostAuthDestination('/solicitar-aluguel?id=42'),
+        '/solicitar-aluguel?id=42',
+    );
+    assert.equal(
+        resolvePostAuthDestination('/home?favoriteId=42'),
+        '/home?favoriteId=42',
+    );
+});
+
+test('destino pós-autenticação permite páginas internas e rejeita destinos inválidos', () => {
+    assert.equal(resolvePostAuthDestination('//example.com'), '/home');
+    assert.equal(resolvePostAuthDestination('https://example.com'), '/home');
+    assert.equal(resolvePostAuthDestination('/login'), '/home');
+    assert.equal(resolvePostAuthDestination(undefined), '/home');
+    assert.equal(
+        resolvePostAuthDestination('/ferramenta-detalhes?id=42'),
+        '/ferramenta-detalhes?id=42',
+    );
 });

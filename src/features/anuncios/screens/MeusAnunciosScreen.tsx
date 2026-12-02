@@ -1,5 +1,7 @@
 import { listarMeusAnuncios } from '@/features/anuncios/services/anuncioService';
 import { ferramentaHttp } from '@/features/ferramentas/api/ferramentaHttp';
+import { useCategorias } from '@/features/ferramentas/hooks/useCategorias';
+import ToolArtwork from '@/features/ferramentas/components/ToolArtwork';
 import type { Ferramenta } from '@/features/ferramentas/types';
 import { useSession } from '@/features/auth/useSession';
 import { goBackOrHome } from '@/shared/navigation';
@@ -10,7 +12,6 @@ import { useCallback, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
-    Image,
     SafeAreaView,
     ScrollView,
     StyleSheet,
@@ -22,6 +23,7 @@ import {
 export default function MeusAnuncios() {
     const router = useRouter();
     const { session } = useSession();
+    const { categories } = useCategorias();
     const usuarioId = session?.usuarioId;
     const [tools, setTools] = useState<Ferramenta[]>([]);
     const [loading, setLoading] = useState(true);
@@ -168,6 +170,10 @@ export default function MeusAnuncios() {
                         <Text style={styles.actionError} accessibilityRole="alert">{actionError}</Text>
                     ) : null}
                     {tools.map((tool) => {
+                        const categoryName = categories.find(
+                            (category) => category.id === tool.categoria_id,
+                        )?.nome ?? 'Ferramentas';
+
                         return (
                             <View
                                 key={tool.id}
@@ -183,17 +189,14 @@ export default function MeusAnuncios() {
                                         params: { id: String(tool.id) },
                                     } as Href)}
                                 >
-                                    {tool.fotos?.[0]?.url ? (
-                                        <Image
-                                            source={{ uri: tool.fotos[0].url }}
-                                            style={styles.cardImage}
-                                            resizeMode="cover"
+                                    <View style={styles.cardImage}>
+                                        <ToolArtwork
+                                            tool={tool}
+                                            categoryName={categoryName}
+                                            showCategory={false}
+                                            showIllustrativeBadge={false}
                                         />
-                                    ) : (
-                                        <View style={[styles.cardImage, styles.cardImagePlaceholder]}>
-                                            <MaterialCommunityIcons name="wrench-outline" size={28} color="#E85D04" />
-                                        </View>
-                                    )}
+                                    </View>
 
                                     <View style={styles.cardBody}>
                                         <Text style={styles.cardTitle}>{tool.nome}</Text>
@@ -360,11 +363,6 @@ const styles = StyleSheet.create({
         backgroundColor: '#E5E7EB',
         height: 122,
         width: 120,
-    },
-    cardImagePlaceholder: {
-        alignItems: 'center',
-        backgroundColor: '#FFF1E8',
-        justifyContent: 'center',
     },
     cardBody: {
         flex: 1,

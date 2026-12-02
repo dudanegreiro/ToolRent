@@ -1,5 +1,6 @@
 import CategorySelection from '@/features/anuncios/components/CategorySelection';
 import { useCategorias } from '@/features/ferramentas/hooks/useCategorias';
+import { useSession } from '@/features/auth/useSession';
 import { goBackOrHome } from '@/shared/navigation';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Href, useLocalSearchParams, useRouter } from 'expo-router';
@@ -16,6 +17,8 @@ import {
 export default function Anuncio() {
     const router = useRouter();
     const { usuarioId } = useLocalSearchParams<{ usuarioId?: string }>();
+    const { session } = useSession();
+    const usuarioAutenticadoId = usuarioId ?? session?.usuarioId;
     const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
     const { categories, loading, error, retry } = useCategorias();
 
@@ -25,7 +28,7 @@ export default function Anuncio() {
                 <View style={styles.header}>
                     <TouchableOpacity
                         style={styles.backButton}
-                        onPress={() => goBackOrHome(router, { usuarioId })}
+                        onPress={() => goBackOrHome(router, { usuarioId: usuarioAutenticadoId })}
                         activeOpacity={0.75}
                         accessibilityLabel="Voltar"
                     >
@@ -67,7 +70,7 @@ export default function Anuncio() {
                             params: {
                                 categoriaId: String(selectedCategoryId),
                                 categoriaNome: categories.find((category) => category.id === selectedCategoryId)?.nome,
-                                usuarioId,
+                                usuarioId: usuarioAutenticadoId,
                             },
                         } as Href)}
                         activeOpacity={0.8}

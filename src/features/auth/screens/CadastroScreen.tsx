@@ -1,6 +1,6 @@
 import CadastroForm from '@/features/auth/components/CadastroForm';
 import { LogoSection } from '@/features/auth/components';
-import { Link } from 'expo-router';
+import { Href, Link, useLocalSearchParams } from 'expo-router';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -12,6 +12,13 @@ import {
 } from 'react-native';
 
 export default function Cadastro() {
+  const { returnTo, authRequired } = useLocalSearchParams<{
+    returnTo?: string | string[];
+    authRequired?: string | string[];
+  }>();
+  const returnToValue = Array.isArray(returnTo) ? returnTo[0] : returnTo;
+  const authRequiredValue = (Array.isArray(authRequired) ? authRequired[0] : authRequired) === 'true';
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -34,14 +41,29 @@ export default function Cadastro() {
             Preencha suas informações para continuar..
           </Text>
 
-          <CadastroForm />
+          {authRequiredValue && (
+            <Text style={styles.accessMessage}>
+              Para realizar esta ação é necessário entrar ou criar uma conta.
+            </Text>
+          )}
+
+          <CadastroForm returnTo={returnToValue} />
 
           <View style={styles.loginContainer}>
             <Text style={styles.loginText}>
               Já possui uma conta?
             </Text>
 
-            <Link href="/login" asChild>
+            <Link
+              href={{
+                pathname: '/login',
+                params: {
+                  ...(returnToValue ? { returnTo: returnToValue } : {}),
+                  ...(authRequiredValue ? { authRequired: 'true' } : {}),
+                },
+              } as Href}
+              asChild
+            >
               <TouchableOpacity>
                 <Text style={styles.loginLink}>
                   Entrar
@@ -85,6 +107,17 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     opacity: 0.5,
     marginBottom: 30,
+  },
+
+  accessMessage: {
+    backgroundColor: '#FFF1E8',
+    borderColor: '#F4C7A8',
+    borderRadius: 10,
+    borderWidth: 1,
+    color: '#6A350D',
+    lineHeight: 21,
+    marginBottom: 16,
+    padding: 12,
   },
 
   loginContainer: {

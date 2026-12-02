@@ -3,6 +3,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
+    KeyboardAvoidingView,
+    Platform,
     SafeAreaView,
     ScrollView,
     StyleSheet,
@@ -124,8 +126,13 @@ export default function ConversaAluguelScreen() {
     };
 
     return (
-        <SafeAreaView style={styles.container}>
-            <View style={styles.header}>
+        <KeyboardAvoidingView
+            style={styles.container}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            keyboardVerticalOffset={0}
+        >
+            <SafeAreaView style={styles.safeArea}>
+                <View style={styles.header}>
                 <TouchableOpacity
                     style={styles.backButton}
                     onPress={() => goBackOrHome(router)}
@@ -149,7 +156,7 @@ export default function ConversaAluguelScreen() {
                 </TouchableOpacity>
             </View>
 
-            {carregando ? (
+                {carregando ? (
                 <View style={styles.state}>
                     <ActivityIndicator size="large" color="#E85D04" />
                     <Text style={styles.stateText}>Carregando conversa...</Text>
@@ -165,9 +172,12 @@ export default function ConversaAluguelScreen() {
                         <Text style={styles.secondaryButtonText}>Tentar novamente</Text>
                     </TouchableOpacity>
                 </View>
-            ) : (
-                <>
-                    <ScrollView contentContainerStyle={styles.messageList}>
+                ) : (
+                    <>
+                        <ScrollView
+                            contentContainerStyle={styles.messageList}
+                            keyboardShouldPersistTaps="handled"
+                        >
                         {mensagens.length === 0 ? (
                             <View style={styles.emptyState}>
                                 <MaterialCommunityIcons name="message-outline" size={42} color="#E85D04" />
@@ -238,9 +248,9 @@ export default function ConversaAluguelScreen() {
                                 </View>
                             );
                         })}
-                    </ScrollView>
+                        </ScrollView>
 
-                    <View style={styles.composer}>
+                        <View style={styles.composer}>
                         <View style={styles.typeButtons}>
                             {([
                                 ['MENSAGEM', 'Mensagem'],
@@ -307,10 +317,11 @@ export default function ConversaAluguelScreen() {
                                 </Text>
                             )}
                         </TouchableOpacity>
-                    </View>
-                </>
-            )}
-        </SafeAreaView>
+                        </View>
+                    </>
+                )}
+            </SafeAreaView>
+        </KeyboardAvoidingView>
     );
 }
 
@@ -318,6 +329,10 @@ const styles = StyleSheet.create({
     container: {
         backgroundColor: '#F5F7FA',
         flex: 1,
+    },
+    safeArea: {
+        flex: 1,
+        width: '100%',
     },
     header: {
         alignItems: 'center',
@@ -399,7 +414,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         gap: 5,
         marginTop: 8,
-        minHeight: 32,
+        minHeight: 44,
     },
     resendActions: {
         alignItems: 'flex-start',
