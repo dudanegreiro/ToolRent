@@ -4,7 +4,7 @@ from django.contrib.auth.hashers import make_password
 from django.core import signing
 from django.test import TestCase
 
-from toolrent.models import Aluguel, Categoria, Favorito, Ferramenta, Localizacao, Negociacao, Usuario
+from toolrent.models import Aluguel, Avaliacao, Categoria, Favorito, Ferramenta, Localizacao, Negociacao, Usuario
 
 
 class FerramentaUpdateAPITest(TestCase):
@@ -559,10 +559,134 @@ class FerramentaUpdateAPITest(TestCase):
             {rental['ferramenta_nome'] for rental in rentals},
             {'Serra', 'Furadeira'},
         )
+        self.assertTrue(all(not rental['concluido'] and not rental['avaliado'] for rental in rentals))
         self.assertTrue(all(
             self.usuario.id in (rental['locatario_id'], rental['locador_id'])
             for rental in rentals
         ))
+
+    def criar_aluguel_com_data_fim(self, data_fim=None):
+        fim = data_fim or date.today() - timedelta(days=1)
+        return Aluguel.objects.create(
+            ferramenta=self.ferramenta_de_outro,
+            locatario=self.usuario,
+            data_inicio=fim - timedelta(days=3),
+            data_fim=fim,
+            valor_total=100,
+        )
+
+    def test_concluir_aluguel_exige_sessao_e_participante(self):
+        aluguel = self.criar_aluguel_com_data_fim(date.today() + timedelta(days=1))
+        sem_sessao = self.client.post(f'/api/alugueis/{aluguel.id}/concluir')
+        terceiro = Usuario.objects.create(
+            nome='Terceiro',
+            email='terceiro@email.com',
+            cpf='111.222.333-44',
+            senha=make_password('terceira-senha-123'),
+            telefone='11977777777',
+            data_cadastro='2024-01-01',
+        )
+        sem_permissao = self.client.post(
+            f'/api/alugueis/{aluguel.id}/concluir',
+            **self.authorization_for(terceiro),
+        )
+        participante = self.client.post(
+            f'/api/alugueis/{aluguel.id}/concluir',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(sem_sessao.status_code, 401)
+        self.assertEqual(sem_permissao.status_code, 404)
+        self.assertEqual(participante.status_code, 200)
+        aluguel.refresh_from_db()
+        self.assertTrue(aluguel.concluido)
+
+    def test_concluir_aluguel_autorizado_permite_uma_unica_transicao(self):
+        aluguel = self.criar_aluguel_com_data_fim()
+
+        resposta = self.client.post(
+            f'/api/alugueis/{aluguel.id}/concluir',
+            **self.authorization_for(self.usuario),
+        )
+        repeticao = self.client.post(
+            f'/api/alugueis/{aluguel.id}/concluir',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertTrue(resposta.json()['concluido'])
+        self.assertEqual(repeticao.status_code, 409)
+        aluguel.refresh_from_db()
+        self.assertTrue(aluguel.concluido)
+
+    def test_avaliacao_requer_conclusao_e_campos_validos(self):
+        aluguel = self.criar_aluguel_com_data_fim()
+        endpoint = f'/api/alugueis/{aluguel.id}/avaliacao'
+        payload_invalido = [
+            {'nota': 0, 'comentario': ''},
+            {'nota': 6, 'comentario': ''},
+            {'nota': 5, 'comentario': 'x' * 501},
+        ]
+        antes_da_conclusao = self.client.post(
+            endpoint,
+            data={'nota': 5, 'comentario': 'Boa experiência'},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+        respostas_invalidas = [
+            self.client.post(
+                endpoint,
+                data=payload,
+                content_type='application/json',
+                **self.authorization_for(self.usuario),
+            )
+            for payload in payload_invalido
+        ]
+
+        self.assertEqual(antes_da_conclusao.status_code, 400)
+        self.assertTrue(all(response.status_code == 400 for response in respostas_invalidas))
+        self.assertEqual(Avaliacao.objects.count(), 0)
+
+    def test_avaliacao_autorizada_e_unica_por_aluguel(self):
+        aluguel = self.criar_aluguel_com_data_fim()
+        self.client.post(
+            f'/api/alugueis/{aluguel.id}/concluir',
+            **self.authorization_for(self.usuario),
+        )
+        endpoint = f'/api/alugueis/{aluguel.id}/avaliacao'
+        terceiro = Usuario.objects.create(
+            nome='Terceiro',
+            email='terceiro@email.com',
+            cpf='111.222.333-44',
+            senha=make_password('terceira-senha-123'),
+            telefone='11977777777',
+            data_cadastro='2024-01-01',
+        )
+        sem_permissao = self.client.post(
+            endpoint,
+            data={'nota': 5, 'comentario': ''},
+            content_type='application/json',
+            **self.authorization_for(terceiro),
+        )
+        resposta = self.client.post(
+            endpoint,
+            data={'nota': 4, 'comentario': '  Boa experiência  '},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+        repeticao = self.client.post(
+            endpoint,
+            data={'nota': 5, 'comentario': 'Outra avaliação'},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(sem_permissao.status_code, 404)
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(resposta.json()['nota'], 4)
+        self.assertEqual(resposta.json()['comentario'], 'Boa experiência')
+        self.assertEqual(repeticao.status_code, 409)
+        self.assertEqual(Avaliacao.objects.filter(aluguel=aluguel).count(), 1)
 
     def criar_aluguel_com_conversa(self):
         aluguel = Aluguel.objects.create(

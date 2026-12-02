@@ -6,6 +6,7 @@ import { useSession } from '@/features/auth/useSession';
 import { getProtectedReturnTo, isPrivateRoute } from '@/features/auth/domain/sessionPolicy';
 import AuthRequiredModal from '@/features/auth/components/AuthRequiredModal';
 import { isSessionExpired } from '@/shared/sessionPolicy';
+import { OfflineNotice } from '@/shared/components/OfflineNotice';
 
 export default function RootLayout() {
   return (
@@ -56,10 +57,18 @@ function SessionRouter() {
     return <View style={styles.blockedRoute} />;
   }
 
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return (
+    <View style={styles.appContainer}>
+      <OfflineNotice />
+      <Stack screenOptions={{ headerShown: false }} />
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
+  appContainer: {
+    flex: 1,
+  },
   statusContainer: {
     alignItems: 'center',
     flex: 1,

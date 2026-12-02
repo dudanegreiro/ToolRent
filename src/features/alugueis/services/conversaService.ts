@@ -31,6 +31,16 @@ export function ordenarConversa(negociacoes: Negociacao[]): Negociacao[] {
     ));
 }
 
+export function adicionarNegociacaoConfirmada(
+    historico: Negociacao[],
+    negociacao: Negociacao,
+): Negociacao[] {
+    return ordenarConversa([
+        ...historico.filter((item) => item.id !== negociacao.id),
+        negociacao,
+    ]);
+}
+
 export async function listarConversa(
     repository: ConversaRepository,
     aluguelId: number,

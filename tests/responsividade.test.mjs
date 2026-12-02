@@ -6,7 +6,8 @@ const ler = (caminho) => fs.readFileSync(caminho, 'utf8');
 
 test('filtros de aluguel respeitam alvo interativo minimo', () => {
     const tela = ler('src/features/alugueis/screens/AlugueisScreen.tsx');
-    assert.match(tela, /minHeight:\s*44/);
+    assert.match(tela, /alvoMinimo:\s*48/);
+    assert.match(tela, /minHeight:\s*tokens\.alvoMinimo/);
 });
 
 test('conversa usa adaptacao de teclado e alvos minimos', () => {
