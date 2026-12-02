@@ -196,11 +196,15 @@ Como locador ou locatário, quero trocar propostas relacionadas ao aluguel.
 Como usuário, quero enviar mensagens ao outro participante.
 
 **Origem:** US33, US34, RF34, RF35 e RN29, RN30, RN34.
-**Critério verificável:** a conversa é acessível a partir de cada aluguel; somente seus participantes autenticados podem consultar e enviar; mensagens e propostas são exibidas em ordem cronológica e vinculadas ao aluguel; mensagens exigem texto, propostas exigem valor positivo com até duas casas decimais. Um envio idêntico do mesmo participante é rejeitado, e a repetição só ocorre por ação explícita de reenvio de uma mensagem própria da mesma conversa.
+**Critério verificável:** a conversa é acessível a partir de cada aluguel; somente seus participantes autenticados podem consultar e enviar; mensagens e propostas são exibidas em ordem cronológica e vinculadas ao aluguel; mensagens exigem texto, propostas exigem valor positivo com até duas casas decimais. Um envio idêntico do mesmo participante é rejeitado, e a repetição só ocorre por ação explícita de reenvio de uma mensagem própria da mesma conversa. Após confirmação da API, a nova mensagem ou proposta aparece no histórico e a interface confirma o envio; se a API falhar, o texto e o valor preenchidos permanecem disponíveis para nova tentativa. O histórico pode ser atualizado sem apagar o rascunho.
 **Evidência automatizada (2026-11-28):** `cd backend && tutorial-env/bin/python manage.py test toolrent --verbosity 1` (29 testes aprovados); `npm test` (61 aprovados, 0 falhas); `npx tsc --noEmit`; `cd backend && tutorial-env/bin/python manage.py check`; `cd backend && tutorial-env/bin/python manage.py makemigrations --check --dry-run` (sem erros). Os testes cobrem autenticação, participação, vínculo, ordenação, validação e reenvio explícito.
 **Defeitos identificados:** nenhum nas verificações executadas.
 **Necessidade pendente (não é defeito):** não foi conduzido teste de utilidade com participante externo ao desenvolvimento. Caso seja realizado, apresentar a tarefa sem explicar a tela antes e registrar observações sem induzir respostas.
 **Clarificação do requisito durante a execução:** a repetição de conteúdo idêntico ficou bloqueada por padrão e depende de confirmação explícita, conforme decisão registrada para esta entrega.
+**Complemento de entrega (2026-12-02):** o critério de confirmação do envio e preservação do rascunho em falhas foi incorporado a esta história a partir do escopo desta entrega.
+**Evidência automatizada (2026-12-02):** `npm test` (62 aprovados, 0 falhas); `npx tsc --noEmit` (sem erros). O teste `adicionarNegociacaoConfirmada atualiza o histórico em ordem sem duplicar o registro` verifica inclusão/atualização ordenada da resposta confirmada; na interface, os campos só são limpos após a resposta de sucesso da API e o erro de envio mantém seus valores.
+**Defeitos identificados:** nenhum nas verificações executadas.
+**Necessidade pendente (não é defeito):** não foi conduzido teste de utilidade com participante externo ao desenvolvimento; se realizado, apresentar a tarefa sem explicar a tela antes e registrar observações sem induzir respostas.
 
 ### US35 — Avaliar aluguel
 Como participante autorizado, quero avaliar uma locação concluída.

@@ -18,6 +18,7 @@ import { formatarMoeda } from '@/shared/formatacao';
 import { goBackOrHome } from '@/shared/navigation';
 import { conversaHttp } from '@/features/alugueis/api/conversaHttp';
 import {
+    adicionarNegociacaoConfirmada,
     enviarNegociacao,
     listarConversa,
     reenviarNegociacao,
@@ -45,6 +46,7 @@ export default function ConversaAluguelScreen() {
     const [enviando, setEnviando] = useState(false);
     const [erro, setErro] = useState<string | null>(null);
     const [erroEnvio, setErroEnvio] = useState<string | null>(null);
+    const [confirmacaoEnvio, setConfirmacaoEnvio] = useState<string | null>(null);
     const [tentativa, setTentativa] = useState(0);
     const [confirmandoReenvio, setConfirmandoReenvio] = useState<number | null>(null);
     const valorNumerico = Number(valorProposto.replace(',', '.'));
@@ -81,6 +83,7 @@ export default function ConversaAluguelScreen() {
 
     const enviar = async () => {
         setErroEnvio(null);
+        setConfirmacaoEnvio(null);
         if (!participanteValido) {
             setErroEnvio('Sessão inválida. Faça login novamente.');
             return;
@@ -88,7 +91,7 @@ export default function ConversaAluguelScreen() {
 
         setEnviando(true);
         try {
-            await enviarNegociacao(
+            const negociacao = await enviarNegociacao(
                 conversaHttp,
                 aluguelId,
                 remetenteId,
@@ -99,9 +102,10 @@ export default function ConversaAluguelScreen() {
                 },
                 mensagens,
             );
+            setMensagens((atuais) => adicionarNegociacaoConfirmada(atuais, negociacao));
             setTexto('');
             setValorProposto('');
-            await carregar();
+            setConfirmacaoEnvio(tipo === 'PROPOSTA' ? 'Proposta enviada.' : 'Mensagem enviada.');
         } catch (sendError) {
             setErroEnvio(sendError instanceof Error ? sendError.message : 'Não foi possível enviar.');
         } finally {
@@ -111,17 +115,19 @@ export default function ConversaAluguelScreen() {
 
     const reenviar = async (negociacao: Negociacao) => {
         setErroEnvio(null);
+        setConfirmacaoEnvio(null);
         setEnviando(true);
         try {
-            await reenviarNegociacao(
+            const reenviada = await reenviarNegociacao(
                 conversaHttp,
                 aluguelId,
                 negociacao.id,
                 remetenteId,
                 mensagens,
             );
+            setMensagens((atuais) => adicionarNegociacaoConfirmada(atuais, reenviada));
             setConfirmandoReenvio(null);
-            await carregar();
+            setConfirmacaoEnvio('Mensagem reenviada.');
         } catch (sendError) {
             setErroEnvio(sendError instanceof Error ? sendError.message : 'Não foi possível reenviar.');
         } finally {
@@ -315,6 +321,15 @@ export default function ConversaAluguelScreen() {
                             />
                         </View>
                         {erroEnvio && <Text style={styles.errorText} accessibilityRole="alert">{erroEnvio}</Text>}
+                        {confirmacaoEnvio && (
+                            <Text
+                                style={styles.successText}
+                                accessibilityRole="text"
+                                accessibilityLiveRegion="polite"
+                            >
+                                {confirmacaoEnvio}
+                            </Text>
+                        )}
                         <TouchableOpacity
                             style={[styles.sendButton, enviando && styles.disabledButton]}
                             onPress={() => void enviar()}
@@ -537,6 +552,11 @@ const styles = StyleSheet.create({
     errorText: {
         color: '#B42318',
         lineHeight: 20,
+        textAlign: 'center',
+    },
+    successText: {
+        color: '#067647',
+        fontSize: 13,
         textAlign: 'center',
     },
     secondaryButton: {
