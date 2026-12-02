@@ -3,6 +3,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
+    KeyboardAvoidingView,
+    Platform,
     SafeAreaView,
     ScrollView,
     StyleSheet,
@@ -45,6 +47,10 @@ export default function ConversaAluguelScreen() {
     const [erroEnvio, setErroEnvio] = useState<string | null>(null);
     const [tentativa, setTentativa] = useState(0);
     const [confirmandoReenvio, setConfirmandoReenvio] = useState<number | null>(null);
+    const valorNumerico = Number(valorProposto.replace(',', '.'));
+    const valorPropostoInvalido = tipo === 'PROPOSTA'
+        && valorProposto.length > 0
+        && (!Number.isFinite(valorNumerico) || valorNumerico <= 0);
 
     const carregar = useCallback(async () => {
         if (!Number.isSafeInteger(aluguelId) || aluguelId <= 0) {
@@ -149,25 +155,34 @@ export default function ConversaAluguelScreen() {
                 </TouchableOpacity>
             </View>
 
-            {carregando ? (
-                <View style={styles.state}>
-                    <ActivityIndicator size="large" color="#E85D04" />
-                    <Text style={styles.stateText}>Carregando conversa...</Text>
-                </View>
-            ) : erro ? (
-                <View style={styles.state}>
-                    <Text style={styles.errorText}>{erro}</Text>
-                    <TouchableOpacity
-                        style={styles.secondaryButton}
-                        onPress={() => setTentativa((atual) => atual + 1)}
-                        accessibilityRole="button"
+            <KeyboardAvoidingView
+                style={styles.keyboardView}
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
+            >
+                {carregando ? (
+                    <View style={styles.state}>
+                        <ActivityIndicator size="large" color="#E85D04" />
+                        <Text style={styles.stateText}>Carregando conversa...</Text>
+                    </View>
+                ) : erro ? (
+                    <View style={styles.state}>
+                        <Text style={styles.errorText}>{erro}</Text>
+                        <TouchableOpacity
+                            style={styles.secondaryButton}
+                            onPress={() => setTentativa((atual) => atual + 1)}
+                            accessibilityRole="button"
+                        >
+                            <Text style={styles.secondaryButtonText}>Tentar novamente</Text>
+                        </TouchableOpacity>
+                    </View>
+                ) : (
+                    <>
+                    <ScrollView
+                        contentContainerStyle={styles.messageList}
+                        keyboardShouldPersistTaps="handled"
+                        automaticallyAdjustKeyboardInsets
                     >
-                        <Text style={styles.secondaryButtonText}>Tentar novamente</Text>
-                    </TouchableOpacity>
-                </View>
-            ) : (
-                <>
-                    <ScrollView contentContainerStyle={styles.messageList}>
                         {mensagens.length === 0 ? (
                             <View style={styles.emptyState}>
                                 <MaterialCommunityIcons name="message-outline" size={42} color="#E85D04" />
@@ -269,12 +284,18 @@ export default function ConversaAluguelScreen() {
                                 <TextInput
                                     value={valorProposto}
                                     onChangeText={setValorProposto}
-                                    style={styles.input}
+                                    style={[styles.input, valorPropostoInvalido && styles.inputError]}
                                     placeholder="0,00"
                                     keyboardType="decimal-pad"
+                                    returnKeyType="next"
                                     accessibilityLabel="Valor da proposta"
                                     editable={!enviando}
                                 />
+                                <Text style={[styles.helperText, valorPropostoInvalido && styles.helperError]}>
+                                    {valorPropostoInvalido
+                                        ? 'Informe um valor positivo.'
+                                        : 'Use até duas casas decimais.'}
+                                </Text>
                             </View>
                         )}
                         <View style={styles.inputGroup}>
@@ -288,6 +309,7 @@ export default function ConversaAluguelScreen() {
                                 placeholder={tipo === 'PROPOSTA' ? 'Inclua um comentário' : 'Escreva sua mensagem'}
                                 multiline
                                 maxLength={500}
+                                returnKeyType="default"
                                 accessibilityLabel="Texto da mensagem ou proposta"
                                 editable={!enviando}
                             />
@@ -308,8 +330,9 @@ export default function ConversaAluguelScreen() {
                             )}
                         </TouchableOpacity>
                     </View>
-                </>
-            )}
+                    </>
+                )}
+            </KeyboardAvoidingView>
         </SafeAreaView>
     );
 }
@@ -317,6 +340,9 @@ export default function ConversaAluguelScreen() {
 const styles = StyleSheet.create({
     container: {
         backgroundColor: '#F5F7FA',
+        flex: 1,
+    },
+    keyboardView: {
         flex: 1,
     },
     header: {
@@ -354,12 +380,12 @@ const styles = StyleSheet.create({
         flexGrow: 1,
         gap: 10,
         padding: 16,
-        paddingBottom: 24,
+        paddingBottom: 32,
     },
     messageCard: {
         borderRadius: 14,
         borderWidth: 1,
-        maxWidth: '90%',
+        maxWidth: '94%',
         padding: 14,
     },
     ownMessage: {
@@ -387,6 +413,7 @@ const styles = StyleSheet.create({
         color: '#374151',
         lineHeight: 21,
         marginTop: 6,
+        maxWidth: 520,
     },
     timestamp: {
         color: '#6B7280',
@@ -463,6 +490,17 @@ const styles = StyleSheet.create({
         color: '#1F3D4A',
         minHeight: 44,
         paddingHorizontal: 12,
+    },
+    inputError: {
+        borderColor: '#B42318',
+    },
+    helperText: {
+        color: '#6B7280',
+        fontSize: 12,
+        marginTop: 2,
+    },
+    helperError: {
+        color: '#B42318',
     },
     messageInput: {
         maxHeight: 96,
