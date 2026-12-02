@@ -34,6 +34,8 @@ export type AluguelResumo = {
     status: EstadoAluguel;
     data_criacao: string;
     data_atualizacao: string;
+    concluido: boolean;
+    avaliado: boolean;
 };
 
 export type FiltroDataAluguel = 'todos' | 'proximos' | 'anteriores';
@@ -64,13 +66,25 @@ export type AluguelTransicaoResultado = {
     data_atualizacao: string;
 };
 
-export type AluguelWorkflowRepository = {
-    transicionar(aluguelId: number, acao: AcaoAluguel): Promise<AluguelTransicaoResultado>;
-    listarAvaliacoes(aluguelId: number): Promise<AvaliacaoAluguel[]>;
+export type AluguelConclusaoRepository = {
+    concluir(aluguelId: number): Promise<void>;
+};
+
+export type AvaliacaoAluguelPayload = {
+    nota: number;
+    comentario: string;
+};
+
+export type AvaliacaoAluguelRepository = {
     avaliar(
         aluguelId: number,
-        payload: { nota: number; comentario: string },
-    ): Promise<AvaliacaoAluguel>;
+        payload: AvaliacaoAluguelPayload,
+    ): Promise<AvaliacaoAluguel | void>;
+};
+
+export type AluguelWorkflowRepository = AvaliacaoAluguelRepository & {
+    transicionar(aluguelId: number, acao: AcaoAluguel): Promise<AluguelTransicaoResultado>;
+    listarAvaliacoes(aluguelId: number): Promise<AvaliacaoAluguel[]>;
 };
 
 export function listarAcoesAluguel(
@@ -140,29 +154,51 @@ export async function listarAvaliacoesAluguel(
     return repository.listarAvaliacoes(aluguelId);
 }
 
-export async function avaliarAluguel(
+export function avaliarAluguel(
     repository: AluguelWorkflowRepository,
     aluguelId: number,
     usuarioId: number,
     nota: number,
     comentario: string,
-): Promise<AvaliacaoAluguel> {
-    validarAluguelId(aluguelId);
-    if (!Number.isSafeInteger(usuarioId) || usuarioId <= 0) {
-        throw new Error('Sessão inválida. Faça login novamente.');
-    }
-    if (!Number.isSafeInteger(nota) || nota < 1 || nota > 5) {
-        throw new Error('A nota deve estar entre 1 e 5.');
-    }
-    const comentarioNormalizado = comentario.trim();
-    if (comentarioNormalizado.length > 500) {
-        throw new Error('O comentário deve ter no máximo 500 caracteres.');
+): Promise<AvaliacaoAluguel>;
+export function avaliarAluguel(
+    repository: AvaliacaoAluguelRepository,
+    aluguel: AluguelResumo,
+    payload: AvaliacaoAluguelPayload,
+): Promise<AvaliacaoAluguel | void>;
+export async function avaliarAluguel(
+    repository: AluguelWorkflowRepository | AvaliacaoAluguelRepository,
+    aluguelOuId: AluguelResumo | number,
+    usuarioOuPayload: number | AvaliacaoAluguelPayload,
+    nota?: number,
+    comentario?: string,
+): Promise<AvaliacaoAluguel | void> {
+    if (typeof aluguelOuId === 'number') {
+        if (!('listarAvaliacoes' in repository) || typeof usuarioOuPayload !== 'number' || nota === undefined || comentario === undefined) {
+            throw new Error('Dados inválidos para avaliar o aluguel.');
+        }
+        validarAluguelId(aluguelOuId);
+        if (!Number.isSafeInteger(usuarioOuPayload) || usuarioOuPayload <= 0) {
+            throw new Error('Sessão inválida. Faça login novamente.');
+        }
+        if (!Number.isSafeInteger(nota) || nota < 1 || nota > 5) {
+            throw new Error('A nota deve estar entre 1 e 5.');
+        }
+        const comentarioNormalizado = comentario.trim();
+        if (comentarioNormalizado.length > 500) {
+            throw new Error('O comentário deve ter no máximo 500 caracteres.');
+        }
+        return repository.avaliar(aluguelOuId, {
+            nota,
+            comentario: comentarioNormalizado,
+        });
     }
 
-    return repository.avaliar(aluguelId, {
-        nota,
-        comentario: comentarioNormalizado,
-    });
+    if (typeof usuarioOuPayload !== 'object' || usuarioOuPayload === null) {
+        throw new Error('Dados inválidos para avaliar o aluguel.');
+    }
+
+    return avaliarAluguelLegado(repository, aluguelOuId, usuarioOuPayload);
 }
 
 export function filtrarAlugueisPorData(
@@ -223,4 +259,45 @@ function validarAluguelId(aluguelId: number) {
     if (!Number.isSafeInteger(aluguelId) || aluguelId <= 0) {
         throw new Error('Aluguel inválido.');
     }
+}
+
+export async function concluirAluguel(
+    repository: AluguelConclusaoRepository,
+    aluguel: AluguelResumo,
+): Promise<void> {
+    if (!Number.isSafeInteger(aluguel.id) || aluguel.id <= 0) {
+        throw new Error('Aluguel inválido para concluir.');
+    }
+    if (aluguel.concluido) {
+        throw new Error('Este aluguel já foi concluído.');
+    }
+
+    await repository.concluir(aluguel.id);
+}
+
+async function avaliarAluguelLegado(
+    repository: AvaliacaoAluguelRepository,
+    aluguel: AluguelResumo,
+    payload: AvaliacaoAluguelPayload,
+): Promise<void> {
+    if (!Number.isSafeInteger(aluguel.id) || aluguel.id <= 0) {
+        throw new Error('Aluguel inválido para avaliar.');
+    }
+    if (!aluguel.concluido) {
+        throw new Error('O aluguel precisa estar concluído antes da avaliação.');
+    }
+    if (aluguel.avaliado) {
+        throw new Error('Este aluguel já foi avaliado.');
+    }
+    if (!Number.isInteger(payload.nota) || payload.nota < 1 || payload.nota > 5) {
+        throw new Error('Selecione uma nota de 1 a 5.');
+    }
+    if (typeof payload.comentario !== 'string' || payload.comentario.trim().length > 500) {
+        throw new Error('O comentário deve ter no máximo 500 caracteres.');
+    }
+
+    await repository.avaliar(aluguel.id, {
+        nota: payload.nota,
+        comentario: payload.comentario.trim(),
+    });
 }

@@ -1,9 +1,10 @@
 import { Redirect, Stack, useSegments } from 'expo-router';
-import { ActivityIndicator, SafeAreaView, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { ActivityIndicator, SafeAreaView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SessionProvider } from '@/features/auth/context/SessionContext';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { shouldRedirectToLogin } from '@/features/auth/domain/sessionPolicy';
 import { isSessionExpired } from '@/shared/sessionPolicy';
+import { OfflineNotice } from '@/shared/components/OfflineNotice';
 
 export default function RootLayout() {
   return (
@@ -42,10 +43,18 @@ function SessionRouter() {
     return <Redirect href="/login" />;
   }
 
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return (
+    <View style={styles.appContainer}>
+      <OfflineNotice />
+      <Stack screenOptions={{ headerShown: false }} />
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
+  appContainer: {
+    flex: 1,
+  },
   statusContainer: {
     alignItems: 'center',
     flex: 1,

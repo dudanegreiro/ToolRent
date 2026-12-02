@@ -7,7 +7,8 @@ from django.test import TransactionTestCase
 
 class AluguelEstadoHistoricoMigrationTests(TransactionTestCase):
     migrate_from = ('toolrent', '0011_ordenar_conversas_e_propostas')
-    migrate_to = ('toolrent', '0014_aluguel_historico')
+    migrate_estado_antigo = ('toolrent', '0012_aluguel_concluido')
+    migrate_to = ('toolrent', '0015_unificar_estado_aluguel')
 
     def setUp(self):
         super().setUp()
@@ -64,6 +65,22 @@ class AluguelEstadoHistoricoMigrationTests(TransactionTestCase):
             data_fim=date.today() + timedelta(days=5),
             valor_total=100,
         ).pk
+        self.aluguel_aprovado_id = Aluguel.objects.create(
+            ferramenta=ferramenta,
+            locatario=locatario,
+            data_inicio=date.today() + timedelta(days=6),
+            data_fim=date.today() + timedelta(days=8),
+            valor_total=100,
+        ).pk
+
+        executor = MigrationExecutor(connection)
+        executor.migrate([self.migrate_estado_antigo])
+        AluguelComConclusao = executor.loader.project_state(
+            [self.migrate_estado_antigo],
+        ).apps.get_model('toolrent', 'Aluguel')
+        aluguel_futuro = AluguelComConclusao.objects.get(pk=self.aluguel_futuro_id)
+        aluguel_futuro.concluido = True
+        aluguel_futuro.save(update_fields=['concluido'])
 
         MigrationExecutor(connection).migrate([self.migrate_to])
         apps_atuais = MigrationExecutor(connection).loader.project_state([self.migrate_to]).apps
@@ -79,18 +96,27 @@ class AluguelEstadoHistoricoMigrationTests(TransactionTestCase):
         alugueis = {
             aluguel.pk: aluguel.status
             for aluguel in self.AluguelAtual.objects.filter(
-                pk__in=[self.aluguel_encerrado_id, self.aluguel_futuro_id],
+                pk__in=[
+                    self.aluguel_encerrado_id,
+                    self.aluguel_futuro_id,
+                    self.aluguel_aprovado_id,
+                ],
             )
         }
         historico = {
             registro.aluguel_id: registro
             for registro in self.HistoricoAtual.objects.filter(
-                aluguel_id__in=[self.aluguel_encerrado_id, self.aluguel_futuro_id],
+                aluguel_id__in=[
+                    self.aluguel_encerrado_id,
+                    self.aluguel_futuro_id,
+                    self.aluguel_aprovado_id,
+                ],
             )
         }
 
         self.assertEqual(alugueis[self.aluguel_encerrado_id], 'CONCLUIDO')
-        self.assertEqual(alugueis[self.aluguel_futuro_id], 'APROVADO')
+        self.assertEqual(alugueis[self.aluguel_futuro_id], 'CONCLUIDO')
+        self.assertEqual(alugueis[self.aluguel_aprovado_id], 'APROVADO')
         self.assertEqual(
             {registro.status_novo for registro in historico.values()},
             {'CONCLUIDO', 'APROVADO'},

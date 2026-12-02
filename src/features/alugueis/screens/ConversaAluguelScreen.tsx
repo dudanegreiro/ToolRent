@@ -3,6 +3,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
+    KeyboardAvoidingView,
+    Platform,
     SafeAreaView,
     ScrollView,
     StyleSheet,
@@ -18,6 +20,7 @@ import { aluguelHttp } from '@/features/alugueis/api/aluguelHttp';
 import type { EstadoAluguel } from '@/features/alugueis/services/aluguelService';
 import { conversaHttp } from '@/features/alugueis/api/conversaHttp';
 import {
+    adicionarNegociacaoConfirmada,
     enviarNegociacao,
     listarConversa,
     reenviarNegociacao,
@@ -46,8 +49,13 @@ export default function ConversaAluguelScreen() {
     const [enviando, setEnviando] = useState(false);
     const [erro, setErro] = useState<string | null>(null);
     const [erroEnvio, setErroEnvio] = useState<string | null>(null);
+    const [confirmacaoEnvio, setConfirmacaoEnvio] = useState<string | null>(null);
     const [tentativa, setTentativa] = useState(0);
     const [confirmandoReenvio, setConfirmandoReenvio] = useState<number | null>(null);
+    const valorNumerico = Number(valorProposto.replace(',', '.'));
+    const valorPropostoInvalido = tipo === 'PROPOSTA'
+        && valorProposto.length > 0
+        && (!Number.isFinite(valorNumerico) || valorNumerico <= 0);
 
     const carregar = useCallback(async () => {
         if (!Number.isSafeInteger(aluguelId) || aluguelId <= 0) {
@@ -88,6 +96,7 @@ export default function ConversaAluguelScreen() {
 
     const enviar = async () => {
         setErroEnvio(null);
+        setConfirmacaoEnvio(null);
         if (!participanteValido) {
             setErroEnvio('Sessão inválida. Faça login novamente.');
             return;
@@ -95,7 +104,7 @@ export default function ConversaAluguelScreen() {
 
         setEnviando(true);
         try {
-            await enviarNegociacao(
+            const negociacao = await enviarNegociacao(
                 conversaHttp,
                 aluguelId,
                 remetenteId,
@@ -106,9 +115,10 @@ export default function ConversaAluguelScreen() {
                 },
                 mensagens,
             );
+            setMensagens((atuais) => adicionarNegociacaoConfirmada(atuais, negociacao));
             setTexto('');
             setValorProposto('');
-            await carregar();
+            setConfirmacaoEnvio(tipo === 'PROPOSTA' ? 'Proposta enviada.' : 'Mensagem enviada.');
         } catch (sendError) {
             setErroEnvio(sendError instanceof Error ? sendError.message : 'Não foi possível enviar.');
         } finally {
@@ -118,17 +128,19 @@ export default function ConversaAluguelScreen() {
 
     const reenviar = async (negociacao: Negociacao) => {
         setErroEnvio(null);
+        setConfirmacaoEnvio(null);
         setEnviando(true);
         try {
-            await reenviarNegociacao(
+            const reenviada = await reenviarNegociacao(
                 conversaHttp,
                 aluguelId,
                 negociacao.id,
                 remetenteId,
                 mensagens,
             );
+            setMensagens((atuais) => adicionarNegociacaoConfirmada(atuais, reenviada));
             setConfirmandoReenvio(null);
-            await carregar();
+            setConfirmacaoEnvio('Mensagem reenviada.');
         } catch (sendError) {
             setErroEnvio(sendError instanceof Error ? sendError.message : 'Não foi possível reenviar.');
         } finally {
@@ -162,25 +174,34 @@ export default function ConversaAluguelScreen() {
                 </TouchableOpacity>
             </View>
 
-            {carregando ? (
-                <View style={styles.state}>
-                    <ActivityIndicator size="large" color="#E85D04" />
-                    <Text style={styles.stateText}>Carregando conversa...</Text>
-                </View>
-            ) : erro ? (
-                <View style={styles.state}>
-                    <Text style={styles.errorText}>{erro}</Text>
-                    <TouchableOpacity
-                        style={styles.secondaryButton}
-                        onPress={() => setTentativa((atual) => atual + 1)}
-                        accessibilityRole="button"
+            <KeyboardAvoidingView
+                style={styles.keyboardView}
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
+            >
+                {carregando ? (
+                    <View style={styles.state}>
+                        <ActivityIndicator size="large" color="#E85D04" />
+                        <Text style={styles.stateText}>Carregando conversa...</Text>
+                    </View>
+                ) : erro ? (
+                    <View style={styles.state}>
+                        <Text style={styles.errorText}>{erro}</Text>
+                        <TouchableOpacity
+                            style={styles.secondaryButton}
+                            onPress={() => setTentativa((atual) => atual + 1)}
+                            accessibilityRole="button"
+                        >
+                            <Text style={styles.secondaryButtonText}>Tentar novamente</Text>
+                        </TouchableOpacity>
+                    </View>
+                ) : (
+                    <>
+                    <ScrollView
+                        contentContainerStyle={styles.messageList}
+                        keyboardShouldPersistTaps="handled"
+                        automaticallyAdjustKeyboardInsets
                     >
-                        <Text style={styles.secondaryButtonText}>Tentar novamente</Text>
-                    </TouchableOpacity>
-                </View>
-            ) : (
-                <>
-                    <ScrollView contentContainerStyle={styles.messageList}>
                         {mensagens.length === 0 ? (
                             <View style={styles.emptyState}>
                                 <MaterialCommunityIcons name="message-outline" size={42} color="#E85D04" />
@@ -289,12 +310,18 @@ export default function ConversaAluguelScreen() {
                                 <TextInput
                                     value={valorProposto}
                                     onChangeText={setValorProposto}
-                                    style={styles.input}
+                                    style={[styles.input, valorPropostoInvalido && styles.inputError]}
                                     placeholder="0,00"
                                     keyboardType="decimal-pad"
+                                    returnKeyType="next"
                                     accessibilityLabel="Valor da proposta"
                                     editable={!enviando}
                                 />
+                                <Text style={[styles.helperText, valorPropostoInvalido && styles.helperError]}>
+                                    {valorPropostoInvalido
+                                        ? 'Informe um valor positivo.'
+                                        : 'Use até duas casas decimais.'}
+                                </Text>
                             </View>
                         )}
                         <View style={styles.inputGroup}>
@@ -308,11 +335,21 @@ export default function ConversaAluguelScreen() {
                                 placeholder={tipo === 'PROPOSTA' ? 'Inclua um comentário' : 'Escreva sua mensagem'}
                                 multiline
                                 maxLength={500}
+                                returnKeyType="default"
                                 accessibilityLabel="Texto da mensagem ou proposta"
                                 editable={!enviando}
                             />
                         </View>
                         {erroEnvio && <Text style={styles.errorText} accessibilityRole="alert">{erroEnvio}</Text>}
+                        {confirmacaoEnvio && (
+                            <Text
+                                style={styles.successText}
+                                accessibilityRole="text"
+                                accessibilityLiveRegion="polite"
+                            >
+                                {confirmacaoEnvio}
+                            </Text>
+                        )}
                         <TouchableOpacity
                             style={[styles.sendButton, enviando && styles.disabledButton]}
                             onPress={() => void enviar()}
@@ -331,6 +368,7 @@ export default function ConversaAluguelScreen() {
                     )}
                 </>
             )}
+            </KeyboardAvoidingView>
         </SafeAreaView>
     );
 }
@@ -338,6 +376,9 @@ export default function ConversaAluguelScreen() {
 const styles = StyleSheet.create({
     container: {
         backgroundColor: '#F5F7FA',
+        flex: 1,
+    },
+    keyboardView: {
         flex: 1,
     },
     header: {
@@ -375,12 +416,12 @@ const styles = StyleSheet.create({
         flexGrow: 1,
         gap: 10,
         padding: 16,
-        paddingBottom: 24,
+        paddingBottom: 32,
     },
     messageCard: {
         borderRadius: 14,
         borderWidth: 1,
-        maxWidth: '90%',
+        maxWidth: '94%',
         padding: 14,
     },
     ownMessage: {
@@ -408,6 +449,7 @@ const styles = StyleSheet.create({
         color: '#374151',
         lineHeight: 21,
         marginTop: 6,
+        maxWidth: 520,
     },
     timestamp: {
         color: '#6B7280',
@@ -485,6 +527,17 @@ const styles = StyleSheet.create({
         minHeight: 44,
         paddingHorizontal: 12,
     },
+    inputError: {
+        borderColor: '#B42318',
+    },
+    helperText: {
+        color: '#6B7280',
+        fontSize: 12,
+        marginTop: 2,
+    },
+    helperError: {
+        color: '#B42318',
+    },
     messageInput: {
         maxHeight: 96,
         minHeight: 56,
@@ -520,6 +573,11 @@ const styles = StyleSheet.create({
     errorText: {
         color: '#B42318',
         lineHeight: 20,
+        textAlign: 'center',
+    },
+    successText: {
+        color: '#067647',
+        fontSize: 13,
         textAlign: 'center',
     },
     secondaryButton: {

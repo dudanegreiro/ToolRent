@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isSessionExpired } from './sessionPolicy';
+import { remoteCache } from './remoteCacheStorage';
+import { resetOfflineStatus } from './offlineStatus';
 
 const SESSION_KEY = 'toolrent:user-session';
 
@@ -44,17 +46,17 @@ export async function getSession(): Promise<UserSession | null> {
   try {
     parsedValue = JSON.parse(rawValue);
   } catch {
-    await AsyncStorage.removeItem(SESSION_KEY);
+    await clearSession();
     return null;
   }
 
   if (!isUserSession(parsedValue)) {
-    await AsyncStorage.removeItem(SESSION_KEY);
+    await clearSession();
     return null;
   }
 
   if (isSessionExpired(parsedValue.expiresAt)) {
-    await AsyncStorage.removeItem(SESSION_KEY);
+    await clearSession();
     return null;
   }
 
@@ -63,4 +65,6 @@ export async function getSession(): Promise<UserSession | null> {
 
 export async function clearSession() {
   await AsyncStorage.removeItem(SESSION_KEY);
+  await remoteCache.clear();
+  resetOfflineStatus();
 }

@@ -228,7 +228,7 @@ Nesse caso, o IP também precisa estar no `ALLOWED_HOSTS` do `backend/config/set
 
 ## 🧪 Testes
 
-Testes do front-end (regras, serviços e arquitetura):
+Testes do front-end (regras, serviços, arquitetura e telas React Native renderizadas):
 
 ```bash
 npm test
@@ -247,6 +247,8 @@ python manage.py test toolrent
 ```
 
 Para criar um teste novo no front-end, coloque um arquivo terminado em `.test.mjs` dentro da pasta `tests/`. O `npm test` encontra ele sozinho.
+
+Os testes de interface ficam em `tests/ui/`; execute somente esses casos com `npm run test:ui`. Consulte a [matriz de validação e evidências](docs/validacao.md) para rastreabilidade por caso e pendências de cobertura e de teste de utilidade.
 
 ---
 

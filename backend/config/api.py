@@ -10,7 +10,7 @@ from django.core.mail import send_mail
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from decimal import Decimal, InvalidOperation
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.db.models import ProtectedError
 from django.shortcuts import get_object_or_404
 from ninja import File, NinjaAPI, Schema, UploadedFile
@@ -209,6 +209,8 @@ class AluguelResumoOutput(Schema):
 	status: str
 	data_criacao: datetime
 	data_atualizacao: datetime
+	concluido: bool
+	avaliado: bool
 
 
 class AluguelTransicaoInput(Schema):
@@ -757,6 +759,12 @@ def listar_meus_alugueis(request):
 		Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
 	).select_related(
 		'ferramenta',
+	).prefetch_related(
+		Prefetch(
+			'avaliacoes',
+			queryset=Avaliacao.objects.filter(avaliador=request.auth),
+			to_attr='avaliacoes_do_usuario',
+		),
 	).order_by(
 		'-data_inicio',
 		'-id',
@@ -774,6 +782,8 @@ def listar_meus_alugueis(request):
 			'status': aluguel.status,
 			'data_criacao': aluguel.data_criacao,
 			'data_atualizacao': aluguel.data_atualizacao,
+			'concluido': aluguel.status == Aluguel.Status.CONCLUIDO,
+			'avaliado': bool(aluguel.avaliacoes_do_usuario),
 		}
 		for aluguel in alugueis
 	]
@@ -911,16 +921,26 @@ def criar_avaliacao(request, aluguel_id: int, payload: AvaliacaoInput):
 		participantes.select_related('ferramenta'),
 		id=aluguel_id,
 	)
-	if aluguel.status != Aluguel.Status.CONCLUIDO:
-		raise HttpError(409, 'Só é possível avaliar um aluguel concluído.')
 	if payload.nota < 1 or payload.nota > 5:
 		raise HttpError(400, 'A nota deve estar entre 1 e 5.')
 	comentario = payload.comentario.strip()
 	if len(comentario) > 500:
 		raise HttpError(400, 'O comentário deve ter no máximo 500 caracteres.')
+	if aluguel.status != Aluguel.Status.CONCLUIDO:
+		raise HttpError(409, 'Só é possível avaliar um aluguel concluído.')
 
 	try:
 		with transaction.atomic():
+			aluguel = get_object_or_404(
+				Aluguel.objects.select_for_update().select_related('ferramenta').filter(
+					Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
+				),
+				id=aluguel_id,
+			)
+			if aluguel.status != Aluguel.Status.CONCLUIDO:
+				raise HttpError(409, 'Só é possível avaliar um aluguel concluído.')
+			if Avaliacao.objects.filter(aluguel=aluguel, avaliador=request.auth).exists():
+				raise HttpError(409, 'Este aluguel já foi avaliado.')
 			avaliacao = Avaliacao.objects.create(
 				aluguel=aluguel,
 				avaliador=request.auth,

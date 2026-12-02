@@ -1,15 +1,21 @@
 import type {
     AluguelCriado,
+    AluguelConclusaoRepository,
     AluguelListRepository,
     AluguelRepository,
     AluguelResumo,
     AluguelTransicaoResultado,
     AluguelWorkflowRepository,
     AvaliacaoAluguel,
+    AvaliacaoAluguelRepository,
 } from '../services/aluguelService';
 import { request } from '@/shared/http';
 
-export const aluguelHttp: AluguelRepository & AluguelListRepository & AluguelWorkflowRepository = {
+export const aluguelHttp: AluguelRepository
+    & AluguelListRepository
+    & AluguelConclusaoRepository
+    & AluguelWorkflowRepository
+    & AvaliacaoAluguelRepository = {
     solicitar(payload) {
         return request<AluguelCriado>('/alugueis', {
             method: 'POST',
@@ -36,6 +42,12 @@ export const aluguelHttp: AluguelRepository & AluguelListRepository & AluguelWor
         return request<AvaliacaoAluguel>(`/alugueis/${aluguelId}/avaliacoes`, {
             method: 'POST',
             body: JSON.stringify(payload),
+        });
+    },
+    async concluir(aluguelId) {
+        await request<AluguelTransicaoResultado>(`/alugueis/${aluguelId}/transicao`, {
+            method: 'POST',
+            body: JSON.stringify({ acao: 'CONCLUIR' }),
         });
     },
 };
