@@ -32,9 +32,13 @@ src/
 │       ├── services/
 │       └── types.ts
 └── shared/               # Coisas usadas por várias features
-    ├── components/       # BottomNavBar
+    ├── components/       # BottomNavBar e aviso de uso offline
+    ├── apiRequest.ts     # Fluxo HTTP testável, cache offline e confirmação de escrita
     ├── formatacao.ts     # formatarMoeda
     ├── http.ts           # request() comum e endereço da API
+    ├── offlineStatus.ts  # Estado global de conexão e aviso da cópia
+    ├── remoteCache.ts    # Cache remoto por conta e consulta, com validade de 24 horas
+    ├── remoteCacheStorage.ts # Persistência do cache com AsyncStorage
     ├── navigation.ts
     ├── session.ts
     └── sessionPolicy.ts  # Validade local da sessão
@@ -51,6 +55,7 @@ src/
    - `auth` não usa nenhuma outra feature.
 5. **Os imports usam o alias `@/`**, que aponta para `src/`. A única exceção está explicada na tabela de decisões abaixo.
 6. **A sessão protege rotas e operações privadas.** O layout raiz exige sessão local não expirada para perfil, anúncios, aluguéis, conversa do aluguel e etapas de publicação. O login recebe um token assinado de 24 horas, enviado pelo `shared/http.ts`; a API usa a identidade do token para listar, criar, editar e excluir ferramentas próprias, e autoriza a conversa apenas aos participantes do aluguel.
+7. **Leituras HTTP mantêm uma cópia local por conta e consulta.** A cópia vale por 24 horas, é atualizada apenas após resposta bem-sucedida e é removida após escrita confirmada ou logout. Sem rede, uma cópia válida continua disponível e o aviso global mostra a última leitura e o horário em que foi salva; uma escrita sem resposta bem-sucedida nunca é apresentada como confirmada.
 
 Essas regras são conferidas automaticamente pelo arquivo `tests/arquitetura.test.mjs`. Se alguém quebrar uma regra, o `npm test` falha e mostra qual arquivo está errado.
 
@@ -64,6 +69,7 @@ Essas regras são conferidas automaticamente pelo arquivo `tests/arquitetura.tes
 | Colocar regras puras em `domain/` | A conta do preço semanal estava repetida em duas telas. Agora existe uma função só, que é testada | Mais um lugar para procurar código |
 | Usar `node --test` em vez de Jest | Já vem com o Node, não precisa instalar nem configurar nada | Não tem as ferramentas prontas do Jest, como mocks automáticos. O comando esconde um aviso do Node sobre o tipo dos arquivos `.ts` |
 | Imports relativos com `.ts` dentro de `domain/` e `services/` (ex.: `'../domain/preco.ts'`) | O Node não entende o alias `@/` nem import sem extensão. Imports só de tipo (`import type`) podem usar o alias, porque o Node apaga eles | É uma exceção à regra do alias. Foi preciso ligar `allowImportingTsExtensions` no `tsconfig.json` |
+| Cache remoto compartilhado na camada HTTP | Leituras e escritas de todas as funcionalidades precisam manter o mesmo comportamento offline; o cache é isolado por usuário e consulta | Cópias expiram em 24 horas e são invalidadas após gravações confirmadas |
 | Tipos e políticas de cancelamento ficam em `ferramentas`, e não em `anuncios` | A tela de detalhes da ferramenta também usa as políticas. Se ficassem em `anuncios`, as duas features iam importar uma da outra | `anuncios` depende de `ferramentas` |
 | Tirar `db.sqlite3`, `media/` e `__pycache__` do Git | São arquivos gerados. O banco é binário e dava conflito sempre que duas pessoas mexiam | Cada pessoa precisa rodar `python manage.py migrate` para criar o banco. As categorias padrão são criadas pela migration `0005` |
 | `SECRET_KEY` e `DEBUG` no arquivo `backend/.env`, lido com `python-dotenv` | Credencial não deve ficar no GitHub | Uma dependência a mais. Quem clonar precisa copiar o `.env.example` |
