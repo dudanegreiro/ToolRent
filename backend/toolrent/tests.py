@@ -10,6 +10,7 @@ from toolrent.models import (
     Avaliacao,
     Categoria,
     Ferramenta,
+    Localizacao,
     Negociacao,
     Usuario,
 )
@@ -182,13 +183,14 @@ class FerramentaUpdateAPITest(TestCase):
             'nome': 'Lixadeira',
             'marca': 'Bosch',
             'modelo': 'GEX',
-            'estado_conservacao': 'Boa',
+            'estado_conservacao': 'Bom',
             'descricao': 'Lixadeira orbital',
             'preco_diaria': 45,
             'preco_semanal': 280,
             'endereco': 'Rua 1',
             'bairro': 'Centro',
             'cidade': 'Palmas',
+            'foto_ids': [],
             'usuario_id': self.outro_usuario.id,
             'categoria_id': self.categoria.id,
         }
@@ -591,6 +593,30 @@ class FerramentaUpdateAPITest(TestCase):
             Aluguel.Status.CANCELADO,
         )
 
+    def test_ambos_participantes_podem_cancelar_aluguel_aprovado_antes_do_inicio(self):
+        for participante in (self.usuario, self.outro_usuario):
+            aluguel = Aluguel.objects.create(
+                ferramenta=self.ferramenta_de_outro,
+                locatario=self.usuario,
+                data_inicio=date.today() + timedelta(days=2),
+                data_fim=date.today() + timedelta(days=4),
+                valor_total=160,
+                status=Aluguel.Status.APROVADO,
+            )
+            response = self.client.post(
+                f'/api/alugueis/{aluguel.id}/transicao',
+                data={'acao': 'CANCELAR'},
+                content_type='application/json',
+                **self.authorization_for(participante),
+            )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()['status'], Aluguel.Status.CANCELADO)
+            self.assertEqual(
+                aluguel.historico.get().status_novo,
+                Aluguel.Status.CANCELADO,
+            )
+
     def test_locador_pode_recusar_solicitacao_e_registrar_a_operacao(self):
         aluguel = Aluguel.objects.create(
             ferramenta=self.ferramenta_de_outro,
@@ -614,6 +640,35 @@ class FerramentaUpdateAPITest(TestCase):
             aluguel.historico.get().status_novo,
             Aluguel.Status.RECUSADO,
         )
+
+    def test_transicao_repetida_nao_altera_estado_ou_duplica_historico(self):
+        aluguel = Aluguel.objects.create(
+            ferramenta=self.ferramenta_de_outro,
+            locatario=self.usuario,
+            data_inicio=date.today() + timedelta(days=2),
+            data_fim=date.today() + timedelta(days=4),
+            valor_total=160,
+        )
+        url = f'/api/alugueis/{aluguel.id}/transicao'
+
+        aprovar = self.client.post(
+            url,
+            data={'acao': 'APROVAR'},
+            content_type='application/json',
+            **self.authorization_for(self.outro_usuario),
+        )
+        repetir = self.client.post(
+            url,
+            data={'acao': 'APROVAR'},
+            content_type='application/json',
+            **self.authorization_for(self.outro_usuario),
+        )
+
+        self.assertEqual(aprovar.status_code, 200)
+        self.assertEqual(repetir.status_code, 409)
+        aluguel.refresh_from_db()
+        self.assertEqual(aluguel.status, Aluguel.Status.APROVADO)
+        self.assertEqual(aluguel.historico.count(), 1)
 
     def test_transicao_e_historico_sao_restritos_aos_participantes(self):
         terceiro = Usuario.objects.create(
@@ -912,6 +967,50 @@ class FerramentaUpdateAPITest(TestCase):
         self.assertEqual(body['destinatario_id'], self.outro_usuario.id)
         self.assertEqual(body['mensagem'], 'Vamos combinar a entrega?')
 
+    def test_conversa_encerrada_permanece_visivel_mas_nao_aceita_mensagens_ou_propostas(self):
+        for status in (
+            Aluguel.Status.RECUSADO,
+            Aluguel.Status.CANCELADO,
+            Aluguel.Status.CONCLUIDO,
+        ):
+            aluguel = self.criar_aluguel_com_conversa()
+            original = Negociacao.objects.create(
+                aluguel=aluguel,
+                usuario=self.usuario,
+                destinatario=self.outro_usuario,
+                mensagem='Registro anterior',
+            )
+            aluguel.status = status
+            aluguel.save(update_fields=['status'])
+
+            consulta = self.client.get(
+                f'/api/alugueis/{aluguel.id}/conversa',
+                **self.authorization_for(self.usuario),
+            )
+            envio = self.client.post(
+                f'/api/alugueis/{aluguel.id}/conversa',
+                data={'tipo': 'MENSAGEM', 'mensagem': 'Nova mensagem'},
+                content_type='application/json',
+                **self.authorization_for(self.usuario),
+            )
+            proposta = self.client.post(
+                f'/api/alugueis/{aluguel.id}/conversa',
+                data={'tipo': 'PROPOSTA', 'valor_proposto': 80},
+                content_type='application/json',
+                **self.authorization_for(self.usuario),
+            )
+            reenvio = self.client.post(
+                f'/api/alugueis/{aluguel.id}/conversa',
+                data={'reenviar_id': original.id},
+                content_type='application/json',
+                **self.authorization_for(self.usuario),
+            )
+
+            self.assertEqual(consulta.status_code, 200)
+            self.assertEqual(len(consulta.json()), 1)
+            self.assertEqual(envio.status_code, 409)
+            self.assertEqual(proposta.status_code, 409)
+            self.assertEqual(reenvio.status_code, 409)
     def test_enviar_proposta_valida_com_valor_no_maximo_com_duas_casas(self):
         aluguel = self.criar_aluguel_com_conversa()
 

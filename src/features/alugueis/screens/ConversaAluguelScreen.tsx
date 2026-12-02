@@ -14,6 +14,8 @@ import {
 import { useSession } from '@/features/auth/hooks/useSession';
 import { formatarMoeda } from '@/shared/formatacao';
 import { goBackOrHome } from '@/shared/navigation';
+import { aluguelHttp } from '@/features/alugueis/api/aluguelHttp';
+import type { EstadoAluguel } from '@/features/alugueis/services/aluguelService';
 import { conversaHttp } from '@/features/alugueis/api/conversaHttp';
 import {
     enviarNegociacao,
@@ -40,6 +42,7 @@ export default function ConversaAluguelScreen() {
     const [texto, setTexto] = useState('');
     const [valorProposto, setValorProposto] = useState('');
     const [carregando, setCarregando] = useState(true);
+    const [statusAluguel, setStatusAluguel] = useState<EstadoAluguel | null>(null);
     const [enviando, setEnviando] = useState(false);
     const [erro, setErro] = useState<string | null>(null);
     const [erroEnvio, setErroEnvio] = useState<string | null>(null);
@@ -56,7 +59,16 @@ export default function ConversaAluguelScreen() {
         setCarregando(true);
         setErro(null);
         try {
-            setMensagens(await listarConversa(conversaHttp, aluguelId));
+            const [alugueis, conversa] = await Promise.all([
+                aluguelHttp.listar(),
+                listarConversa(conversaHttp, aluguelId),
+            ]);
+            const aluguel = alugueis.find((item) => item.id === aluguelId);
+            if (!aluguel) {
+                throw new Error('Aluguel não encontrado na sua lista.');
+            }
+            setStatusAluguel(aluguel.status);
+            setMensagens(conversa);
         } catch (loadError) {
             setErro(loadError instanceof Error ? loadError.message : 'Não foi possível carregar a conversa.');
         } finally {
@@ -72,6 +84,7 @@ export default function ConversaAluguelScreen() {
         () => Number.isSafeInteger(remetenteId) && remetenteId > 0,
         [remetenteId],
     );
+    const conversaAberta = statusAluguel === 'SOLICITADO' || statusAluguel === 'APROVADO';
 
     const enviar = async () => {
         setErroEnvio(null);
@@ -196,7 +209,7 @@ export default function ConversaAluguelScreen() {
                                     <Text style={styles.timestamp}>
                                         {new Date(item.data).toLocaleString('pt-BR')}
                                     </Text>
-                                    {propria && (
+                                    {propria && conversaAberta && (
                                         <View style={styles.resendActions}>
                                             {confirmandoReenvio === item.id ? (
                                                 <>
@@ -240,7 +253,14 @@ export default function ConversaAluguelScreen() {
                         })}
                     </ScrollView>
 
-                    <View style={styles.composer}>
+                    {!conversaAberta ? (
+                        <View style={styles.closedConversation}>
+                            <Text style={styles.closedConversationText}>
+                                Esta negociação foi encerrada. O histórico continua disponível para consulta.
+                            </Text>
+                        </View>
+                    ) : (
+                        <View style={styles.composer}>
                         <View style={styles.typeButtons}>
                             {([
                                 ['MENSAGEM', 'Mensagem'],
@@ -307,7 +327,8 @@ export default function ConversaAluguelScreen() {
                                 </Text>
                             )}
                         </TouchableOpacity>
-                    </View>
+                        </View>
+                    )}
                 </>
             )}
         </SafeAreaView>
@@ -514,6 +535,17 @@ const styles = StyleSheet.create({
     secondaryButtonText: {
         color: '#E85D04',
         fontWeight: '700',
+    },
+    closedConversation: {
+        backgroundColor: '#FFFFFF',
+        borderTopColor: '#E5E7EB',
+        borderTopWidth: 1,
+        padding: 16,
+    },
+    closedConversationText: {
+        color: '#6B7280',
+        lineHeight: 21,
+        textAlign: 'center',
     },
     emptyState: {
         alignItems: 'center',

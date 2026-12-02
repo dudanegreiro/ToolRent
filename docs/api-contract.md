@@ -74,9 +74,23 @@ de cancelamento deve ser `Flexível`, `Moderada` ou `Rigorosa`.
 
 As respostas de aluguel incluem estado, locatário solicitante e datas de criação/atualização. O servidor rejeita
 solicitação de aluguel próprio, datas inválidas ou conflitantes com aluguéis solicitados/aprovados, períodos menores
-que o mínimo do anúncio e ferramentas indisponíveis. O locador aprova ou recusa solicitações;
-somente o locatário cancela uma solicitação pendente; qualquer participante pode concluir um aluguel aprovado
-após a data final. Cada transição e a criação inicial são registradas no histórico. Avaliações exigem participação,
-aluguel concluído e são únicas por avaliador e aluguel. Mensagens e propostas também derivam o remetente e
-destinatário dos participantes autenticados; conteúdo idêntico exige reenvio explícito e não pode ser editado por
-terceiros.
+que o mínimo do anúncio e ferramentas indisponíveis. A criação e a verificação de conflito ocorrem enquanto a
+ferramenta está bloqueada para escrita; bancos usados em produção devem suportar `SELECT ... FOR UPDATE`.
+
+| Estado atual | Ação | Participante autorizado | Estado seguinte |
+| --- | --- | --- | --- |
+| `SOLICITADO` | `APROVAR` ou `RECUSAR` | Locador | `APROVADO` ou `RECUSADO` |
+| `SOLICITADO` | `CANCELAR` | Locatário | `CANCELADO` |
+| `APROVADO` | `CANCELAR` antes da data de início | Locador ou locatário | `CANCELADO` |
+| `APROVADO` | `CONCLUIR` a partir da data de término | Locador ou locatário | `CONCLUIDO` |
+| `RECUSADO`, `CANCELADO` ou `CONCLUIDO` | Nenhuma transição | — | Estado terminal |
+
+Uma ação repetida ou incompatível com o estado atual retorna `409`; ações de outro participante retornam `403`.
+Todas as transições e a criação inicial são registradas no histórico. Os aluguéis anteriores à máquina de estados
+são tratados como acordos já confirmados: os que terminaram antes da migração ficam `CONCLUIDO`; os demais ficam
+`APROVADO`. A migração registra esse estado inicial com responsável desconhecido.
+
+Avaliações exigem participação, aluguel concluído e são únicas por avaliador e aluguel. Mensagens e propostas
+derivam remetente e destinatário dos participantes autenticados. A conversa permanece acessível para consulta,
+mas novos envios e reenvios são recusados após `RECUSADO`, `CANCELADO` ou `CONCLUIDO`; conteúdo idêntico exige
+reenvio explícito enquanto a conversa estiver aberta e não pode ser editado por terceiros.

@@ -46,6 +46,68 @@ export type AluguelListRepository = {
     listar(): Promise<AluguelResumo[]>;
 };
 
+export type AcaoAluguel = 'APROVAR' | 'RECUSAR' | 'CANCELAR' | 'CONCLUIR';
+
+export type AvaliacaoAluguel = {
+    id: number;
+    aluguel_id: number;
+    nota: number;
+    comentario: string;
+    data: string;
+    avaliador_id: number;
+    avaliador_nome: string;
+};
+
+export type AluguelTransicaoResultado = {
+    id: number;
+    status: EstadoAluguel;
+    data_atualizacao: string;
+};
+
+export type AluguelWorkflowRepository = {
+    transicionar(aluguelId: number, acao: AcaoAluguel): Promise<AluguelTransicaoResultado>;
+    listarAvaliacoes(aluguelId: number): Promise<AvaliacaoAluguel[]>;
+    avaliar(
+        aluguelId: number,
+        payload: { nota: number; comentario: string },
+    ): Promise<AvaliacaoAluguel>;
+};
+
+export function listarAcoesAluguel(
+    aluguel: AluguelResumo,
+    usuarioId: number,
+    hoje = new Date(),
+): AcaoAluguel[] {
+    const ehLocatario = aluguel.locatario_id === usuarioId;
+    const ehLocador = aluguel.locador_id === usuarioId;
+    if (!ehLocatario && !ehLocador) {
+        return [];
+    }
+
+    const hojeIso = [
+        hoje.getFullYear(),
+        String(hoje.getMonth() + 1).padStart(2, '0'),
+        String(hoje.getDate()).padStart(2, '0'),
+    ].join('-');
+
+    if (aluguel.status === 'SOLICITADO') {
+        return ehLocatario
+            ? ['CANCELAR']
+            : ['APROVAR', 'RECUSAR'];
+    }
+    if (aluguel.status === 'APROVADO') {
+        const acoes: AcaoAluguel[] = [];
+        if (aluguel.data_inicio > hojeIso) {
+            acoes.push('CANCELAR');
+        }
+        if (aluguel.data_fim <= hojeIso) {
+            acoes.push('CONCLUIR');
+        }
+        return acoes;
+    }
+    return [];
+}
+
 export async function listarMeusAlugueis(
     repository: AluguelListRepository,
     usuarioId: string,
@@ -59,6 +121,48 @@ export async function listarMeusAlugueis(
     return alugueis.filter(
         (aluguel) => aluguel.locatario_id === id || aluguel.locador_id === id,
     );
+}
+
+export async function transicionarAluguel(
+    repository: AluguelWorkflowRepository,
+    aluguelId: number,
+    acao: AcaoAluguel,
+): Promise<AluguelTransicaoResultado> {
+    validarAluguelId(aluguelId);
+    return repository.transicionar(aluguelId, acao);
+}
+
+export async function listarAvaliacoesAluguel(
+    repository: AluguelWorkflowRepository,
+    aluguelId: number,
+): Promise<AvaliacaoAluguel[]> {
+    validarAluguelId(aluguelId);
+    return repository.listarAvaliacoes(aluguelId);
+}
+
+export async function avaliarAluguel(
+    repository: AluguelWorkflowRepository,
+    aluguelId: number,
+    usuarioId: number,
+    nota: number,
+    comentario: string,
+): Promise<AvaliacaoAluguel> {
+    validarAluguelId(aluguelId);
+    if (!Number.isSafeInteger(usuarioId) || usuarioId <= 0) {
+        throw new Error('Sessão inválida. Faça login novamente.');
+    }
+    if (!Number.isSafeInteger(nota) || nota < 1 || nota > 5) {
+        throw new Error('A nota deve estar entre 1 e 5.');
+    }
+    const comentarioNormalizado = comentario.trim();
+    if (comentarioNormalizado.length > 500) {
+        throw new Error('O comentário deve ter no máximo 500 caracteres.');
+    }
+
+    return repository.avaliar(aluguelId, {
+        nota,
+        comentario: comentarioNormalizado,
+    });
 }
 
 export function filtrarAlugueisPorData(
@@ -113,4 +217,10 @@ export async function solicitarAluguel(
         data_inicio: inicio,
         data_fim: fim,
     });
+}
+
+function validarAluguelId(aluguelId: number) {
+    if (!Number.isSafeInteger(aluguelId) || aluguelId <= 0) {
+        throw new Error('Aluguel inválido.');
+    }
 }

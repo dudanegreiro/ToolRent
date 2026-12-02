@@ -3,6 +3,15 @@ import django.utils.timezone
 from django.db import migrations, models
 
 
+def classificar_alugueis_existentes(apps, schema_editor):
+    aluguel = apps.get_model('toolrent', 'Aluguel')
+    hoje = django.utils.timezone.localdate()
+    banco = schema_editor.connection.alias
+
+    aluguel.objects.using(banco).filter(data_fim__lt=hoje).update(status='CONCLUIDO')
+    aluguel.objects.using(banco).filter(data_fim__gte=hoje).update(status='APROVADO')
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -34,6 +43,10 @@ class Migration(migrations.Migration):
                 default='SOLICITADO',
                 max_length=20,
             ),
+        ),
+        migrations.RunPython(
+            classificar_alugueis_existentes,
+            migrations.RunPython.noop,
         ),
         migrations.AlterField(
             model_name='aluguel',

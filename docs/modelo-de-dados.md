@@ -14,7 +14,7 @@ Os modelos e as migrações estão em `backend/toolrent/`. O banco de desenvolvi
 | Modelo | Regra |
 | --- | --- |
 | Ferramenta | Preço diário maior que zero; preço semanal não negativo; período mínimo de pelo menos um dia |
-| Aluguel | Fim igual ou posterior ao início; valor total não negativo; status inicial `SOLICITADO` |
+| Aluguel | Fim igual ou posterior ao início; valor total não negativo; status inicial `SOLICITADO`; conflitos evitados com bloqueio da ferramenta durante a solicitação |
 | Avaliacao | Nota entre 1 e 5; uma avaliação por usuário e aluguel |
 | Negociacao | Remetente e destinatário devem ser pessoas diferentes |
 | Localizacao | No máximo uma localização por ferramenta |
@@ -34,5 +34,9 @@ nos modelos.
 
 Há índices para busca por disponibilidade/categoria, proprietário, preço, localização, aluguéis por ferramenta e
 status, aluguéis por locatário e conversas por aluguel/data.
+
+Na migração da máquina de estados, aluguéis existentes são considerados acordos confirmados: períodos encerrados
+antes da migração são classificados como `CONCLUIDO`; períodos atuais ou futuros, como `APROVADO`. A migração
+também registra o estado inicial no histórico, sem atribuir a transição a um usuário.
 
 Depois de clonar o projeto, aplique as migrações com `python manage.py migrate` dentro de `backend/`.

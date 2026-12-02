@@ -3,6 +3,23 @@ import django.utils.timezone
 from django.db import migrations, models
 
 
+def registrar_estado_inicial_dos_alugueis(apps, schema_editor):
+    aluguel = apps.get_model('toolrent', 'Aluguel')
+    historico = apps.get_model('toolrent', 'AluguelHistorico')
+    banco = schema_editor.connection.alias
+
+    for registro in aluguel.objects.using(banco).all().iterator():
+        historico.objects.using(banco).get_or_create(
+            aluguel_id=registro.pk,
+            status_anterior=None,
+            status_novo=registro.status,
+            defaults={
+                'usuario_id': None,
+                'data': registro.data_criacao,
+            },
+        )
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -64,6 +81,10 @@ class Migration(migrations.Migration):
             options={
                 'ordering': ('data', 'id'),
             },
+        ),
+        migrations.RunPython(
+            registrar_estado_inicial_dos_alugueis,
+            migrations.RunPython.noop,
         ),
         migrations.AddIndex(
             model_name='aluguelhistorico',

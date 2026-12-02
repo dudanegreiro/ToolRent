@@ -790,10 +790,9 @@ def transicionar_aluguel(request, aluguel_id: int, payload: AluguelTransicaoInpu
 	transicoes = {
 		'APROVAR': (Aluguel.Status.SOLICITADO, Aluguel.Status.APROVADO),
 		'RECUSAR': (Aluguel.Status.SOLICITADO, Aluguel.Status.RECUSADO),
-		'CANCELAR': (Aluguel.Status.SOLICITADO, Aluguel.Status.CANCELADO),
 		'CONCLUIR': (Aluguel.Status.APROVADO, Aluguel.Status.CONCLUIDO),
 	}
-	if acao not in transicoes:
+	if acao not in transicoes and acao != 'CANCELAR':
 		raise HttpError(400, 'Ação de aluguel inválida.')
 
 	with transaction.atomic():
@@ -805,16 +804,25 @@ def transicionar_aluguel(request, aluguel_id: int, payload: AluguelTransicaoInpu
 		)
 		locador_id = aluguel.ferramenta.usuario_id
 		locatario_id = aluguel.locatario_id
-		status_esperado, novo_status = transicoes[acao]
 
 		if acao in ('APROVAR', 'RECUSAR') and request.auth.id != locador_id:
 			raise HttpError(403, 'Somente o locador responsável pode aprovar ou recusar.')
-		if acao == 'CANCELAR' and request.auth.id != locatario_id:
-			raise HttpError(403, 'Somente o locatário pode cancelar a solicitação.')
-		if aluguel.status != status_esperado:
-			raise HttpError(409, 'Esta ação não é permitida no estado atual do aluguel.')
-		if acao == 'CONCLUIR' and date.today() < aluguel.data_fim:
-			raise HttpError(409, 'O aluguel só pode ser concluído após o término do período.')
+		if acao == 'CANCELAR':
+			if aluguel.status == Aluguel.Status.SOLICITADO:
+				if request.auth.id != locatario_id:
+					raise HttpError(403, 'Somente o locatário pode cancelar uma solicitação pendente.')
+			elif aluguel.status == Aluguel.Status.APROVADO:
+				if date.today() >= aluguel.data_inicio:
+					raise HttpError(409, 'Um aluguel aprovado só pode ser cancelado antes do início do período.')
+			else:
+				raise HttpError(409, 'Esta ação não é permitida no estado atual do aluguel.')
+			novo_status = Aluguel.Status.CANCELADO
+		else:
+			status_esperado, novo_status = transicoes[acao]
+			if aluguel.status != status_esperado:
+				raise HttpError(409, 'Esta ação não é permitida no estado atual do aluguel.')
+			if acao == 'CONCLUIR' and date.today() < aluguel.data_fim:
+				raise HttpError(409, 'O aluguel só pode ser concluído após o término do período.')
 
 		status_anterior = aluguel.status
 		aluguel.status = novo_status
@@ -988,6 +996,13 @@ def enviar_negociacao(request, aluguel_id: int, payload: NegociacaoInput):
 			),
 			id=aluguel_id,
 		)
+		if aluguel.status in (
+			Aluguel.Status.RECUSADO,
+			Aluguel.Status.CANCELADO,
+			Aluguel.Status.CONCLUIDO,
+		):
+			raise HttpError(409, 'A conversa deste aluguel foi encerrada e não aceita novos envios.')
+
 		locador = aluguel.ferramenta.usuario
 		destinatario = (
 			aluguel.locatario

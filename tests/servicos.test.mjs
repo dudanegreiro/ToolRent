@@ -6,9 +6,13 @@ import { test } from 'node:test';
 
 import { listarMeusAnuncios, publicarAnuncio } from '../src/features/anuncios/services/anuncioService.ts';
 import {
+    avaliarAluguel,
     filtrarAlugueisPorData,
+    listarAcoesAluguel,
+    listarAvaliacoesAluguel,
     listarMeusAlugueis,
     solicitarAluguel,
+    transicionarAluguel,
 } from '../src/features/alugueis/services/aluguelService.ts';
 import {
     enviarNegociacao,
@@ -466,6 +470,108 @@ test('listarMeusAlugueis rejeita sessao invalida sem consultar o repositorio', a
     );
 
     assert.equal(chamadas, 0);
+});
+
+test('transicionarAluguel encaminha cada ação do fluxo e valida o identificador', async () => {
+    const chamadas = [];
+    const repository = {
+        async transicionar(aluguelId, acao) {
+            chamadas.push({ aluguelId, acao });
+            const status = {
+                APROVAR: 'APROVADO',
+                RECUSAR: 'RECUSADO',
+                CANCELAR: 'CANCELADO',
+                CONCLUIR: 'CONCLUIDO',
+            }[acao];
+            return { id: aluguelId, status, data_atualizacao: '2026-01-01T00:00:00Z' };
+        },
+        async listarAvaliacoes() {
+            return [];
+        },
+        async avaliar() {
+            throw new Error('não usado neste teste');
+        },
+    };
+
+    for (const [acao, status] of Object.entries({
+        APROVAR: 'APROVADO',
+        RECUSAR: 'RECUSADO',
+        CANCELAR: 'CANCELADO',
+        CONCLUIR: 'CONCLUIDO',
+    })) {
+        assert.deepEqual(await transicionarAluguel(repository, 7, acao), {
+            id: 7,
+            status,
+            data_atualizacao: '2026-01-01T00:00:00Z',
+        });
+    }
+    await assert.rejects(
+        transicionarAluguel(repository, 0, 'RECUSAR'),
+        { message: 'Aluguel inválido.' },
+    );
+    assert.deepEqual(chamadas, ['APROVAR', 'RECUSAR', 'CANCELAR', 'CONCLUIR'].map((acao) => ({
+        aluguelId: 7,
+        acao,
+    })));
+});
+
+test('listarAcoesAluguel respeita estado, participante e período vigente', () => {
+    const aluguel = {
+        id: 1,
+        data_inicio: '2026-01-12',
+        data_fim: '2026-01-14',
+        locatario_id: 7,
+        locador_id: 8,
+        status: 'SOLICITADO',
+    };
+    const hoje = new Date(2026, 0, 10);
+
+    assert.deepEqual(listarAcoesAluguel(aluguel, 8, hoje), ['APROVAR', 'RECUSAR']);
+    assert.deepEqual(listarAcoesAluguel(aluguel, 7, hoje), ['CANCELAR']);
+    assert.deepEqual(listarAcoesAluguel(aluguel, 9, hoje), []);
+    assert.deepEqual(listarAcoesAluguel({ ...aluguel, status: 'APROVADO' }, 7, hoje), ['CANCELAR']);
+    assert.deepEqual(listarAcoesAluguel({
+        ...aluguel,
+        data_inicio: '2026-01-09',
+        data_fim: '2026-01-10',
+        status: 'APROVADO',
+    }, 8, hoje), ['CONCLUIR']);
+    assert.deepEqual(listarAcoesAluguel({ ...aluguel, status: 'CONCLUIDO' }, 7, hoje), []);
+});
+
+test('avaliarAluguel valida e normaliza antes de chamar o repositorio', async () => {
+    const chamadas = [];
+    const repository = {
+        async transicionar() {
+            throw new Error('não usado neste teste');
+        },
+        async listarAvaliacoes(aluguelId) {
+            return [{ aluguel_id: aluguelId, nota: 5 }];
+        },
+        async avaliar(aluguelId, payload) {
+            chamadas.push({ aluguelId, payload });
+            return { id: 3, aluguel_id: aluguelId, ...payload };
+        },
+    };
+
+    await assert.rejects(
+        avaliarAluguel(repository, 7, 8, 0, ''),
+        { message: 'A nota deve estar entre 1 e 5.' },
+    );
+    await assert.rejects(
+        avaliarAluguel(repository, 7, 8, 5, 'x'.repeat(501)),
+        { message: 'O comentário deve ter no máximo 500 caracteres.' },
+    );
+    const criada = await avaliarAluguel(repository, 7, 8, 4, '  Boa experiência.  ');
+
+    assert.equal(criada.nota, 4);
+    assert.deepEqual(chamadas, [{
+        aluguelId: 7,
+        payload: { nota: 4, comentario: 'Boa experiência.' },
+    }]);
+    assert.deepEqual(await listarAvaliacoesAluguel(repository, 7), [
+        { aluguel_id: 7, nota: 5 },
+    ]);
 });
 
 test('filtrarAlugueisPorData separa solicitacoes futuras e anteriores', () => {

@@ -2,19 +2,27 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import {
+    Alert,
     ActivityIndicator,
     RefreshControl,
     SafeAreaView,
     ScrollView,
     StyleSheet,
     Text,
+    TextInput,
     TouchableOpacity,
     View,
 } from 'react-native';
 import { useSession } from '@/features/auth/hooks/useSession';
 import {
+    avaliarAluguel,
     filtrarAlugueisPorData,
+    listarAvaliacoesAluguel,
+    listarAcoesAluguel,
     listarMeusAlugueis,
+    transicionarAluguel,
+    type AcaoAluguel,
+    type AvaliacaoAluguel,
     type AluguelResumo,
     type FiltroDataAluguel,
 } from '@/features/alugueis/services/aluguelService';
@@ -29,16 +37,31 @@ function formatarData(valor: string) {
     return new Date(ano, mes - 1, dia).toLocaleDateString('pt-BR');
 }
 
+const nomesStatus: Record<AluguelResumo['status'], string> = {
+    SOLICITADO: 'Solicitado',
+    APROVADO: 'Aprovado',
+    RECUSADO: 'Recusado',
+    CONCLUIDO: 'Concluído',
+    CANCELADO: 'Cancelado',
+};
+
 export default function AlugueisScreen() {
     const router = useRouter();
     const { session } = useSession();
     const usuarioId = session?.usuarioId;
     const [alugueis, setAlugueis] = useState<AluguelResumo[]>([]);
+    const [avaliacoes, setAvaliacoes] = useState<Record<number, AvaliacaoAluguel[]>>({});
+    const [notasAvaliacao, setNotasAvaliacao] = useState<Record<number, number>>({});
+    const [comentariosAvaliacao, setComentariosAvaliacao] = useState<Record<number, string>>({});
     const [filtroParticipacao, setFiltroParticipacao] = useState<FiltroParticipacao>('realizados');
     const [filtroData, setFiltroData] = useState<FiltroDataAluguel>('todos');
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [errosAcao, setErrosAcao] = useState<Record<number, string>>({});
+    const [erroAvaliacao, setErroAvaliacao] = useState<Record<number, string>>({});
+    const [aluguelEmAcao, setAluguelEmAcao] = useState<number | null>(null);
+    const [aluguelEmAvaliacao, setAluguelEmAvaliacao] = useState<number | null>(null);
     const isFocused = useRef(false);
     const requestId = useRef(0);
 
@@ -62,8 +85,17 @@ export default function AlugueisScreen() {
 
         try {
             const resultado = await listarMeusAlugueis(aluguelHttp, usuarioId);
+            const avaliacoesCarregadas = await Promise.all(
+                resultado
+                    .filter((aluguel) => aluguel.status === 'CONCLUIDO')
+                    .map(async (aluguel) => [
+                        aluguel.id,
+                        await listarAvaliacoesAluguel(aluguelHttp, aluguel.id),
+                    ] as const),
+            );
             if (requestAtual()) {
                 setAlugueis(resultado);
+                setAvaliacoes(Object.fromEntries(avaliacoesCarregadas));
             }
         } catch (requestError) {
             if (requestAtual()) {
@@ -100,6 +132,63 @@ export default function AlugueisScreen() {
     const selecionarParticipacao = (filtro: FiltroParticipacao) => {
         setFiltroParticipacao(filtro);
         setFiltroData('todos');
+    };
+    const executarAcao = async (aluguelId: number, acao: AcaoAluguel) => {
+        setErrosAcao((atuais) => ({ ...atuais, [aluguelId]: '' }));
+        setAluguelEmAcao(aluguelId);
+        try {
+            await transicionarAluguel(aluguelHttp, aluguelId, acao);
+            await carregarAlugueis(true);
+        } catch (actionError) {
+            setErrosAcao((atuais) => ({
+                ...atuais,
+                [aluguelId]: actionError instanceof Error
+                    ? actionError.message
+                    : 'Não foi possível atualizar o aluguel.',
+            }));
+        } finally {
+            setAluguelEmAcao(null);
+        }
+    };
+    const confirmarAcao = (aluguelId: number, acao: AcaoAluguel) => {
+        if (acao === 'CANCELAR') {
+            Alert.alert(
+                'Cancelar aluguel?',
+                'Esta ação encerra o aluguel e não pode ser desfeita.',
+                [
+                    { text: 'Manter aluguel', style: 'cancel' },
+                    { text: 'Cancelar aluguel', style: 'destructive', onPress: () => void executarAcao(aluguelId, acao) },
+                ],
+            );
+            return;
+        }
+        void executarAcao(aluguelId, acao);
+    };
+    const enviarAvaliacao = async (aluguelId: number) => {
+        setErroAvaliacao((atuais) => ({ ...atuais, [aluguelId]: '' }));
+        setAluguelEmAvaliacao(aluguelId);
+        try {
+            const criada = await avaliarAluguel(
+                aluguelHttp,
+                aluguelId,
+                idUsuario,
+                notasAvaliacao[aluguelId] ?? 0,
+                comentariosAvaliacao[aluguelId] ?? '',
+            );
+            setAvaliacoes((atuais) => ({
+                ...atuais,
+                [aluguelId]: [...(atuais[aluguelId] ?? []), criada],
+            }));
+        } catch (ratingError) {
+            setErroAvaliacao((atuais) => ({
+                ...atuais,
+                [aluguelId]: ratingError instanceof Error
+                    ? ratingError.message
+                    : 'Não foi possível enviar a avaliação.',
+            }));
+        } finally {
+            setAluguelEmAvaliacao(null);
+        }
     };
 
     return (
@@ -219,7 +308,13 @@ export default function AlugueisScreen() {
                         </Text>
                     </View>
                 ) : (
-                    alugueisVisiveis.map((aluguel) => (
+                    alugueisVisiveis.map((aluguel) => {
+                        const acoesDisponiveis = listarAcoesAluguel(aluguel, idUsuario);
+                        const avaliacaoDoUsuario = (avaliacoes[aluguel.id] ?? []).find(
+                            (avaliacao) => avaliacao.avaliador_id === idUsuario,
+                        );
+
+                        return (
                         <View key={aluguel.id} style={styles.card}>
                             <View style={styles.cardHeading}>
                                 <MaterialCommunityIcons name="wrench-outline" size={22} color="#E85D04" />
@@ -232,6 +327,130 @@ export default function AlugueisScreen() {
                                 {formatarData(aluguel.data_inicio)} – {formatarData(aluguel.data_fim)}
                             </Text>
                             <Text style={styles.price}>{formatarMoeda(aluguel.valor_total)}</Text>
+                            <Text style={styles.status}>
+                                Estado: {nomesStatus[aluguel.status]}
+                            </Text>
+
+                            {acoesDisponiveis.some((acao) => acao === 'APROVAR' || acao === 'RECUSAR') && (
+                                <View style={styles.actionButtons}>
+                                    {acoesDisponiveis.includes('APROVAR') && (
+                                        <TouchableOpacity
+                                            style={styles.primaryAction}
+                                            disabled={aluguelEmAcao === aluguel.id}
+                                            onPress={() => confirmarAcao(aluguel.id, 'APROVAR')}
+                                            accessibilityRole="button"
+                                        >
+                                            <Text style={styles.primaryActionText}>Aprovar</Text>
+                                        </TouchableOpacity>
+                                    )}
+                                    {acoesDisponiveis.includes('RECUSAR') && (
+                                        <TouchableOpacity
+                                            style={styles.secondaryAction}
+                                            disabled={aluguelEmAcao === aluguel.id}
+                                            onPress={() => confirmarAcao(aluguel.id, 'RECUSAR')}
+                                            accessibilityRole="button"
+                                        >
+                                            <Text style={styles.secondaryActionText}>Recusar</Text>
+                                        </TouchableOpacity>
+                                    )}
+                                </View>
+                            )}
+                            {(acoesDisponiveis.includes('CANCELAR')
+                                || acoesDisponiveis.includes('CONCLUIR')) && (
+                                <View style={styles.actionButtons}>
+                                    {acoesDisponiveis.includes('CANCELAR') && (
+                                        <TouchableOpacity
+                                            style={styles.secondaryAction}
+                                            disabled={aluguelEmAcao === aluguel.id}
+                                            onPress={() => confirmarAcao(aluguel.id, 'CANCELAR')}
+                                            accessibilityRole="button"
+                                        >
+                                            <Text style={styles.secondaryActionText}>Cancelar aluguel</Text>
+                                        </TouchableOpacity>
+                                    )}
+                                    {acoesDisponiveis.includes('CONCLUIR') && (
+                                        <TouchableOpacity
+                                            style={styles.primaryAction}
+                                            disabled={aluguelEmAcao === aluguel.id}
+                                            onPress={() => confirmarAcao(aluguel.id, 'CONCLUIR')}
+                                            accessibilityRole="button"
+                                        >
+                                            <Text style={styles.primaryActionText}>Concluir aluguel</Text>
+                                        </TouchableOpacity>
+                                    )}
+                                </View>
+                            )}
+                            {errosAcao[aluguel.id] ? (
+                                <Text style={styles.actionError} accessibilityRole="alert">
+                                    {errosAcao[aluguel.id]}
+                                </Text>
+                            ) : null}
+                            {aluguel.status === 'CONCLUIDO' && (
+                                <View style={styles.ratingSection}>
+                                    <Text style={styles.ratingTitle}>Avaliação</Text>
+                                    {avaliacaoDoUsuario ? (
+                                        <Text style={styles.ratingSummary}>
+                                            Você avaliou este aluguel com {avaliacaoDoUsuario.nota} de 5.
+                                        </Text>
+                                    ) : (
+                                        <>
+                                            <View style={styles.stars}>
+                                                {[1, 2, 3, 4, 5].map((nota) => (
+                                                    <TouchableOpacity
+                                                        key={nota}
+                                                        onPress={() => setNotasAvaliacao((atuais) => ({
+                                                            ...atuais,
+                                                            [aluguel.id]: nota,
+                                                        }))}
+                                                        accessibilityRole="button"
+                                                        accessibilityLabel={`${nota} de 5 estrelas`}
+                                                        accessibilityState={{
+                                                            selected: (notasAvaliacao[aluguel.id] ?? 0) >= nota,
+                                                        }}
+                                                    >
+                                                        <MaterialCommunityIcons
+                                                            name={(notasAvaliacao[aluguel.id] ?? 0) >= nota
+                                                                ? 'star'
+                                                                : 'star-outline'}
+                                                            size={26}
+                                                            color="#E85D04"
+                                                        />
+                                                    </TouchableOpacity>
+                                                ))}
+                                            </View>
+                                            <TextInput
+                                                value={comentariosAvaliacao[aluguel.id] ?? ''}
+                                                onChangeText={(comentario) => setComentariosAvaliacao((atuais) => ({
+                                                    ...atuais,
+                                                    [aluguel.id]: comentario,
+                                                }))}
+                                                style={styles.ratingInput}
+                                                placeholder="Comentário opcional"
+                                                maxLength={500}
+                                                editable={aluguelEmAvaliacao !== aluguel.id}
+                                                accessibilityLabel="Comentário da avaliação"
+                                            />
+                                            {erroAvaliacao[aluguel.id] ? (
+                                                <Text style={styles.actionError} accessibilityRole="alert">
+                                                    {erroAvaliacao[aluguel.id]}
+                                                </Text>
+                                            ) : null}
+                                            <TouchableOpacity
+                                                style={styles.secondaryAction}
+                                                disabled={aluguelEmAvaliacao === aluguel.id}
+                                                onPress={() => void enviarAvaliacao(aluguel.id)}
+                                                accessibilityRole="button"
+                                            >
+                                                <Text style={styles.secondaryActionText}>
+                                                    {aluguelEmAvaliacao === aluguel.id
+                                                        ? 'Enviando avaliação...'
+                                                        : 'Enviar avaliação'}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        </>
+                                    )}
+                                </View>
+                            )}
                             <TouchableOpacity
                                 style={styles.conversationButton}
                                 onPress={() => router.push({
@@ -248,7 +467,8 @@ export default function AlugueisScreen() {
                                 <Text style={styles.conversationButtonText}>Mensagens e propostas</Text>
                             </TouchableOpacity>
                         </View>
-                    ))
+                        );
+                    })
                 )}
             </ScrollView>
         </SafeAreaView>
@@ -410,6 +630,75 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: '700',
         marginTop: 8,
+    },
+    status: {
+        color: '#1F3D4A',
+        fontSize: 14,
+        fontWeight: '700',
+        marginTop: 10,
+    },
+    actionButtons: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginTop: 12,
+    },
+    primaryAction: {
+        alignItems: 'center',
+        backgroundColor: '#1F3D4A',
+        borderRadius: 10,
+        justifyContent: 'center',
+        minHeight: 42,
+        paddingHorizontal: 14,
+    },
+    primaryActionText: {
+        color: '#FFFFFF',
+        fontWeight: '700',
+    },
+    secondaryAction: {
+        alignItems: 'center',
+        alignSelf: 'flex-start',
+        borderColor: '#1F3D4A',
+        borderRadius: 10,
+        borderWidth: 1,
+        justifyContent: 'center',
+        marginTop: 8,
+        minHeight: 42,
+        paddingHorizontal: 14,
+    },
+    secondaryActionText: {
+        color: '#1F3D4A',
+        fontWeight: '700',
+    },
+    actionError: {
+        color: '#B42318',
+        marginTop: 8,
+    },
+    ratingSection: {
+        borderTopColor: '#E5E7EB',
+        borderTopWidth: 1,
+        gap: 8,
+        marginTop: 14,
+        paddingTop: 12,
+    },
+    ratingTitle: {
+        color: '#1F3D4A',
+        fontSize: 15,
+        fontWeight: '700',
+    },
+    ratingSummary: {
+        color: '#4B5563',
+    },
+    stars: {
+        flexDirection: 'row',
+        gap: 4,
+    },
+    ratingInput: {
+        borderColor: '#D1D5DB',
+        borderRadius: 10,
+        borderWidth: 1,
+        minHeight: 44,
+        paddingHorizontal: 12,
     },
     conversationButton: {
         alignItems: 'center',
