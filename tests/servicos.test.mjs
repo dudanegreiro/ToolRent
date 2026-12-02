@@ -11,6 +11,7 @@ import {
     solicitarAluguel,
 } from '../src/features/alugueis/services/aluguelService.ts';
 import {
+    adicionarNegociacaoConfirmada,
     enviarNegociacao,
     listarConversa,
     reenviarNegociacao,
@@ -265,6 +266,22 @@ test('listarConversa mantém mensagens e propostas em ordem cronológica estáve
 
     assert.deepEqual(ordenado.map((item) => item.id), [1, 2, 3]);
     assert.deepEqual(historico.map((item) => item.id), [2, 1, 3]);
+});
+
+test('adicionarNegociacaoConfirmada atualiza o histórico em ordem sem duplicar o registro', () => {
+    const anterior = [
+        { id: 2, data: '2026-03-02T10:00:00Z' },
+        { id: 1, data: '2026-03-01T10:00:00Z' },
+    ];
+    const confirmada = { id: 2, data: '2026-03-03T10:00:00Z' };
+
+    const atualizado = adicionarNegociacaoConfirmada(anterior, confirmada);
+
+    assert.deepEqual(atualizado, [
+        { id: 1, data: '2026-03-01T10:00:00Z' },
+        confirmada,
+    ]);
+    assert.deepEqual(anterior[0], { id: 2, data: '2026-03-02T10:00:00Z' });
 });
 
 test('enviarNegociacao valida conteúdo e bloqueia envio duplicado antes do repositório', async () => {
