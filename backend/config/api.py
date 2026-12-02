@@ -13,7 +13,7 @@ from ninja import File, NinjaAPI, Schema, UploadedFile
 from ninja.security import HttpBearer
 from ninja.errors import HttpError
 
-from toolrent.models import Aluguel, Categoria, Ferramenta, Foto, Localizacao, Negociacao, Usuario
+from toolrent.models import Aluguel, Avaliacao, Categoria, Ferramenta, Foto, Localizacao, Negociacao, Usuario
 
 api = NinjaAPI()
 SESSION_TOKEN_MAX_AGE = 24 * 60 * 60
@@ -183,6 +183,23 @@ class AluguelResumoOutput(Schema):
 	valor_total: float
 	locatario_id: int
 	locador_id: int
+	concluido: bool
+	avaliado: bool
+
+
+class AvaliacaoInput(Schema):
+	nota: int
+	comentario: str = ''
+
+
+class AvaliacaoOutput(Schema):
+	id: int
+	nota: int
+	comentario: str
+
+
+class AluguelConclusaoOutput(Schema):
+	concluido: bool
 
 
 class NegociacaoInput(Schema):
@@ -639,6 +656,7 @@ def listar_meus_alugueis(request):
 		Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
 	).select_related(
 		'ferramenta',
+		'avaliacao',
 	).order_by(
 		'-data_inicio',
 		'-id',
@@ -653,9 +671,74 @@ def listar_meus_alugueis(request):
 			'valor_total': aluguel.valor_total,
 			'locatario_id': aluguel.locatario_id,
 			'locador_id': aluguel.ferramenta.usuario_id,
+			'concluido': aluguel.concluido,
+			'avaliado': getattr(aluguel, 'avaliacao', None) is not None,
 		}
 		for aluguel in alugueis
 	]
+
+
+@api.post(
+	'/alugueis/{aluguel_id}/concluir',
+	response=AluguelConclusaoOutput,
+	auth=usuario_bearer,
+	tags=['Aluguéis'],
+)
+def concluir_aluguel(request, aluguel_id: int):
+	with transaction.atomic():
+		aluguel = get_object_or_404(
+			Aluguel.objects.select_for_update().select_related('ferramenta').filter(
+				Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
+			),
+			id=aluguel_id,
+		)
+		if aluguel.concluido:
+			raise HttpError(409, 'Este aluguel já foi concluído.')
+		atualizados = Aluguel.objects.filter(
+			id=aluguel.id,
+			concluido=False,
+		).update(concluido=True)
+		if not atualizados:
+			raise HttpError(409, 'Este aluguel já foi concluído.')
+	return {'concluido': True}
+
+
+@api.post(
+	'/alugueis/{aluguel_id}/avaliacao',
+	response=AvaliacaoOutput,
+	auth=usuario_bearer,
+	tags=['Avaliações'],
+)
+def avaliar_aluguel(request, aluguel_id: int, payload: AvaliacaoInput):
+	if type(payload.nota) is not int or not 1 <= payload.nota <= 5:
+		raise HttpError(400, 'A nota deve ser um número inteiro de 1 a 5.')
+	comentario = payload.comentario.strip()
+	if len(comentario) > 500:
+		raise HttpError(400, 'O comentário deve ter no máximo 500 caracteres.')
+
+	try:
+		with transaction.atomic():
+			aluguel = get_object_or_404(
+				Aluguel.objects.select_for_update().select_related('ferramenta').filter(
+					Q(locatario=request.auth) | Q(ferramenta__usuario=request.auth),
+				),
+				id=aluguel_id,
+			)
+			if not aluguel.concluido:
+				raise HttpError(400, 'O aluguel precisa estar concluído antes da avaliação.')
+			if Avaliacao.objects.filter(aluguel=aluguel).exists():
+				raise HttpError(409, 'Este aluguel já foi avaliado.')
+			avaliacao = Avaliacao.objects.create(
+				aluguel=aluguel,
+				avaliador=request.auth,
+				nota=payload.nota,
+				comentario=comentario,
+			)
+	except IntegrityError as error:
+		if Avaliacao.objects.filter(aluguel_id=aluguel_id).exists():
+			raise HttpError(409, 'Este aluguel já foi avaliado.') from error
+		raise
+	return avaliacao
 
 
 def serializar_negociacao(negociacao):
