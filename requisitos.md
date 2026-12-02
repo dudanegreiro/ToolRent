@@ -137,6 +137,7 @@ Pessoa responsável pela manutenção de dados e moderação, usando o Django Ad
 - RN17. Busca textual ignora diferenças de maiúsculas/minúsculas.
 - RN18. Faixa mínima não pode superar a faixa máxima.
 - RN19. Filtros por categoria, preço e disponibilidade podem ser combinados.
+- RN35. Resultados de busca e filtros podem ser reutilizados apenas pela mesma chave de consulta; entradas expiram após 30 segundos e são invalidadas após criação, edição ou exclusão de ferramenta.
 
 ### Aluguel
 - RN20. Datas têm início anterior ou igual ao fim.
