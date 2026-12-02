@@ -257,6 +257,10 @@ Como equipe, queremos testes para endpoints, banco e casos de falha.
 ### US45 — Testar componentes e formulários
 Como equipe, queremos testes essenciais de validação e interação.
 
+**Evidência automatizada:** `npm test` inclui renderização e interação das telas de perfil, solicitação de aluguel e conversa. Os 16 casos identificados como `UI-PROFILE-*`, `UI-RENTAL-*` e `UI-CONVERSATION-*` verificam carregamento, erro/retry, validação, sucesso, preservação de valores e navegação; a matriz individual está em `docs/validacao.md`.
+
+**Pendências:** expandir a automação renderizada para outros formulários/fluxos da aplicação. O teste de utilidade com participante externo ainda não foi conduzido; quando realizado, registrar defeitos e necessidades novas separadamente, sem instruir nem induzir respostas.
+
 ### US46 — Executar revisão acessível e responsiva
 Como equipe, queremos um checklist executável de usabilidade e plataformas.
 

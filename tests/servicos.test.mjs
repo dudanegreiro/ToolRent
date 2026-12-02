@@ -127,15 +127,17 @@ test('publicarAnuncio nao manda os caminhos locais das fotos para o backend', as
     assert.equal(ferramentas.criadas[0].fotosLocais, undefined);
 });
 
-test('publicarAnuncio nao cria a ferramenta se uma foto falhar', async () => {
+test('[US20/US21/RF13/RNF26/RNF29] falha ao enviar foto preserva selecao e nao publica anuncio', async () => {
     const ferramentas = criarFerramentasFalsas();
+    const anuncio = anuncioDeExemplo();
 
     await assert.rejects(
-        publicarAnuncio(ferramentas, fotosComErro, anuncioDeExemplo()),
+        publicarAnuncio(ferramentas, fotosComErro, anuncio),
         { message: 'Não foi possível enviar a foto.' },
     );
 
     assert.equal(ferramentas.criadas.length, 0);
+    assert.deepEqual(anuncio.fotosLocais, ['file:///foto-a.jpg', 'file:///foto-b.jpg']);
 });
 
 test('publicarAnuncio rejeita lista vazia antes de enviar fotos', async () => {
@@ -332,6 +334,60 @@ test('enviarNegociacao valida conteúdo e bloqueia envio duplicado antes do repo
         valor_proposto: 1.15,
     }, []);
     assert.equal(chamadas[0].payload.valor_proposto, 1.15);
+});
+
+test('[US34/RF35/RNF04/RNF29] falha no envio preserva rascunho e histórico da conversa', async () => {
+    const rascunho = { tipo: 'MENSAGEM', mensagem: '  Ainda quero alugar  ' };
+    const historico = [{
+        id: 2,
+        usuario_id: 8,
+        tipo: 'MENSAGEM',
+        mensagem: 'Olá',
+        valor_proposto: null,
+    }];
+    const repository = {
+        async enviar() {
+            throw new Error('Servidor indisponível.');
+        },
+    };
+
+    await assert.rejects(
+        enviarNegociacao(repository, 7, 8, rascunho, historico),
+        { message: 'Servidor indisponível.' },
+    );
+
+    assert.deepEqual(rascunho, { tipo: 'MENSAGEM', mensagem: '  Ainda quero alugar  ' });
+    assert.deepEqual(historico, [{
+        id: 2,
+        usuario_id: 8,
+        tipo: 'MENSAGEM',
+        mensagem: 'Olá',
+        valor_proposto: null,
+    }]);
+});
+
+test('[US26/RF26/RNF04/RNF29] falha ao solicitar aluguel preserva datas digitadas', async () => {
+    const formulario = {
+        ferramenta_id: 7,
+        data_inicio: '02/01/2026',
+        data_fim: '05/01/2026',
+    };
+    const repository = {
+        async solicitar() {
+            throw new Error('Servidor indisponível.');
+        },
+    };
+
+    await assert.rejects(
+        solicitarAluguel(repository, formulario, 1, new Date(2026, 0, 1)),
+        { message: 'Servidor indisponível.' },
+    );
+
+    assert.deepEqual(formulario, {
+        ferramenta_id: 7,
+        data_inicio: '02/01/2026',
+        data_fim: '05/01/2026',
+    });
 });
 
 test('reenviarNegociacao exige ação sobre registro próprio e encaminha sua referência', async () => {

@@ -173,3 +173,7 @@ Pessoa responsável pela manutenção de dados e moderação, usando o Django Ad
 - A integração real deve possuir contrato, leitura, escrita, estados de interface, cache e Pull Requests revisados.
 - A entrega final deve demonstrar fluxo principal, build ou prévia executável, documentação e retrospectiva.
 - Todo defeito prioritário deve ter evidência executável antes do encerramento.
+
+### 7.1 Rastreabilidade e teste de utilidade
+
+Cada caso de validação registra origem (RF, RNF ou US), critério esperado e evidência automatizada em [docs/validacao.md](docs/validacao.md). Os testes automatizados devem usar dependências falsas para serem repetíveis sem rede real ou credenciais pessoais. Testes de utilidade, quando conduzidos, usam participante externo ao desenvolvimento, tarefa sem explicação prévia da tela e observações neutras separadas entre defeitos e necessidades novas; mudanças de requisito retornam ao backlog.
