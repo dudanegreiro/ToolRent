@@ -1,6 +1,6 @@
 import { Link } from 'expo-router';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { theme } from '@/theme';
+import { tokens } from '@/shared/theme/tokens';
 
 export default function RegisterLink() {
   return (
@@ -8,7 +8,10 @@ export default function RegisterLink() {
       <Text style={styles.text}>Ainda não possui uma conta?</Text>
 
       <Link href="/cadastro" asChild>
-        <TouchableOpacity>
+        <TouchableOpacity
+          accessibilityRole="link"
+          accessibilityLabel="Criar conta"
+        >
           <Text style={styles.link}>Criar conta</Text>
         </TouchableOpacity>
       </Link>
@@ -21,19 +24,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: theme.spacing.lg,
-    fontFamily: theme.typography.fontFamily,
+    marginTop: tokens.spacing.lg,
+    fontFamily: 'sans-serif',
   },
 
   text: {
-    fontSize: theme.typography.label,
-    color: theme.colors.textSubtle,
+    fontSize: 14,
+    color: tokens.colors.supportingText,
+    opacity: 0.7
   },
 
   link: {
-    fontSize: theme.typography.label,
-    color: theme.colors.primary,
-    fontWeight: theme.typography.weight.bold,
-    marginLeft: theme.spacing.xxs,
+    fontSize: 14,
+    color: tokens.colors.action,
+    fontWeight: 'bold',
+    marginLeft: tokens.spacing.xs,
   },
 });

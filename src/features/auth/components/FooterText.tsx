@@ -1,5 +1,5 @@
 import { StyleSheet, Text } from 'react-native';
-import { theme } from '@/theme';
+import { tokens } from '@/shared/theme/tokens';
 
 export default function FooterText() {
   return <Text style={styles.footer}>© 2026 ToolRent</Text>;
@@ -8,8 +8,8 @@ export default function FooterText() {
 const styles = StyleSheet.create({
   footer: {
     textAlign:  'center',
-    color: theme.colors.textMuted,
-    fontSize: theme.typography.caption,
-    marginTop: theme.spacing.xl,
+    color: tokens.colors.footerText,
+    fontSize: 12,
+    marginTop: tokens.spacing.lg + tokens.spacing.sm + tokens.spacing.xs,
   },
 });

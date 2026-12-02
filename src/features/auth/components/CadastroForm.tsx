@@ -1,5 +1,5 @@
 import { authHttp } from '@/features/auth/api/authHttp';
-import { theme } from '@/theme';
+import { tokens } from '@/shared/theme/tokens';
 import { Href, useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
@@ -108,9 +108,9 @@ export default function CadastroForm() {
                 return;
             }
 
-            if (senha.length < 8) {
-                setMensagem('A senha deve ter no mínimo 8 caracteres.');
-                Alert.alert('Senha fraca', 'Use pelo menos 8 caracteres.');
+            if (senha.length < 6) {
+                setMensagem('A senha deve ter no mínimo 6 caracteres.');
+                Alert.alert('Senha fraca', 'Use pelo menos 6 caracteres.');
                 return;
             }
 
@@ -156,8 +156,9 @@ export default function CadastroForm() {
                     <Text style={styles.label}>Nome Completo</Text>
                     <TextInput
                         style={styles.input}
+                        accessibilityLabel="Nome completo"
+                        accessibilityRole="text"
                         placeholder="Digite seu nome"
-                        placeholderTextColor={theme.colors.textMuted}
                         value={nome}
                         onChangeText={setNome}
                         autoCapitalize="words"
@@ -166,8 +167,10 @@ export default function CadastroForm() {
                     <Text style={styles.label}>E-mail</Text>
                     <TextInput
                         style={styles.input}
+                        accessibilityLabel="E-mail"
+                        accessibilityRole="text"
                         placeholder="Digite seu e-mail"
-                        placeholderTextColor={theme.colors.textMuted}
+                        placeholderTextColor={tokens.colors.placeholderMuted}
                         value={email}
                         onChangeText={setEmail}
                         keyboardType="email-address"
@@ -179,8 +182,10 @@ export default function CadastroForm() {
                             <Text style={styles.label}>Telefone</Text>
                             <TextInput
                                 style={[styles.input, styles.inputTel]}
+                                accessibilityLabel="Telefone"
+                                accessibilityRole="text"
                                 placeholder="(11) 99999-9999"
-                                placeholderTextColor={theme.colors.textMuted}
+                                placeholderTextColor={tokens.colors.placeholderMuted}
                                 value={telefone}
                                 onChangeText={(text) => setTelefone(formatarTelefone(text))}
                                 keyboardType='phone-pad'
@@ -191,8 +196,10 @@ export default function CadastroForm() {
                             <Text style={styles.label}>Cpf</Text>
                             <TextInput
                                 style={[styles.input, styles.inputTel]}
+                                accessibilityLabel="CPF"
+                                accessibilityRole="text"
                                 placeholder='000.000.000-00'
-                                placeholderTextColor={theme.colors.textMuted}
+                                placeholderTextColor={tokens.colors.placeholderMuted}
                                 value={cpf}
                                 onChangeText={(text) => setCpf(formatarCpf(text))}
                                 keyboardType='numeric'
@@ -206,8 +213,10 @@ export default function CadastroForm() {
                     <Text style={styles.label}>Senha</Text>
                     <TextInput
                         style={styles.input}
+                        accessibilityLabel="Senha"
+                        accessibilityRole="text"
                         placeholder="Digite sua senha"
-                        placeholderTextColor={theme.colors.textMuted}
+                        placeholderTextColor={tokens.colors.placeholderMuted}
                         value={senha}
                         onChangeText={setSenha}
                         secureTextEntry
@@ -216,8 +225,10 @@ export default function CadastroForm() {
                     <Text style={styles.label}>Confirmar senha</Text>
                     <TextInput
                         style={styles.input}
+                        accessibilityLabel="Confirmar senha"
+                        accessibilityRole="text"
                         placeholder="Confirme sua senha"
-                        placeholderTextColor={theme.colors.textMuted}
+                        placeholderTextColor={tokens.colors.placeholderMuted}
                         value={confirmSenha}
                         onChangeText={setConfirmSenha}
                         secureTextEntry
@@ -228,26 +239,30 @@ export default function CadastroForm() {
             <View style={styles.buttonRow}>
                 {etapa === 2 && (
                     <TouchableOpacity
-                        style={[
-                            styles.button,
-                            styles.backButton,
-                            carregando && styles.buttonDisabled,
-                        ]}
+                        style={[styles.button, styles.backButton]}
                         onPress={() => setEtapa(1)}
                         disabled={carregando}
+                        accessibilityRole="button"
+                        accessibilityLabel="Voltar para a etapa anterior"
+                        accessibilityState={{ disabled: carregando }}
                     >
-                        <Text style={[styles.backButtonText, carregando && styles.buttonTextDisabled]}>
-                            VOLTAR
-                        </Text>
+                        <Text style={styles.backButtonText}>VOLTAR</Text>
                     </TouchableOpacity>
                 )}
 
                 <TouchableOpacity
-                    style={[styles.button, carregando && styles.buttonDisabled]}
+                    style={styles.button}
                     onPress={handleCadastro}
                     disabled={carregando}
+                    accessibilityRole="button"
+                    accessibilityLabel={carregando
+                        ? 'Aguarde'
+                        : etapa === 1
+                            ? 'Continuar cadastro'
+                            : 'Criar conta'}
+                    accessibilityState={{ disabled: carregando }}
                 >
-                    <Text style={[styles.buttonText, carregando && styles.buttonTextDisabled]}>
+                    <Text style={styles.buttonText}>
                         {carregando
                             ? 'AGUARDE...'
                             : etapa === 1
@@ -273,28 +288,29 @@ export default function CadastroForm() {
 
 const styles = StyleSheet.create({
     form: {
-        backgroundColor: theme.colors.surface,
-        borderRadius: theme.radius.panel,
-        padding: theme.spacing.lg,
-        boxShadow: theme.shadows.form,
+        backgroundColor: tokens.colors.surface,
+        borderRadius: tokens.radii.xl,
+        padding: tokens.spacing.lg,
+        boxShadow: tokens.shadows.registration,
         elevation: 4,
     },
     label: {
-        fontSize: theme.typography.label,
-        fontWeight: theme.typography.weight.semiBold,
-        color: theme.colors.textSecondary,
-        marginBottom: theme.spacing.xs,
+        fontSize: 14,
+        fontWeight: '600',
+        color: tokens.colors.bodyText,
+        marginBottom: tokens.spacing.sm,
+        opacity: 0.5,
     },
     input: {
         height: 52,
         borderWidth: 1,
-        borderColor: theme.colors.border,
-        borderRadius: theme.radius.medium,
-        paddingHorizontal: theme.spacing.md,
-        fontSize: theme.typography.body,
-        color: theme.colors.text,
-        backgroundColor: theme.colors.surfaceSubtle,
-        marginBottom: theme.spacing.md,
+        borderColor: tokens.colors.border,
+        borderRadius: tokens.radii.lg,
+        paddingHorizontal: tokens.spacing.md,
+        fontSize: 15,
+        opacity: 0.5,
+        backgroundColor: tokens.colors.alternateSurface,
+        marginBottom: tokens.spacing.md,
     },
 
     cpfTel: {
@@ -309,51 +325,45 @@ const styles = StyleSheet.create({
     button: {
         flex: 1,
         height: 52,
-        backgroundColor: theme.colors.primary,
-        borderRadius: theme.radius.medium,
+        backgroundColor: tokens.colors.action,
+        borderRadius: tokens.radii.lg,
         alignItems: 'center',
         justifyContent: 'center',
-        marginTop: theme.spacing.xxs,
-    },
-    buttonDisabled: {
-        backgroundColor: theme.states.disabled.background,
+        marginTop: tokens.spacing.xs,
     },
     buttonRow: {
         flexDirection: 'row',
         backgroundColor: 'transparent',
-        gap: 10,
+        gap: tokens.spacing.sm,
     },
     buttonText: {
-        color: theme.colors.surface,
-        fontSize: theme.typography.bodyLarge,
-        fontWeight: theme.typography.weight.bold,
-    },
-    buttonTextDisabled: {
-        color: theme.states.disabled.foreground,
+        color: tokens.colors.onAction,
+        fontSize: 16,
+        fontWeight: '700',
     },
     backButton: {
         height: 52,
-        backgroundColor: theme.colors.surface,
+        backgroundColor: tokens.colors.surface,
         borderWidth: 1,
-        borderColor: theme.colors.primary,
-        borderRadius: theme.radius.medium,
+        borderColor: tokens.colors.action,
+        borderRadius: tokens.radii.lg,
         alignItems: 'center',
         justifyContent: 'center',
-        marginTop: theme.spacing.xxs,
+        marginTop: tokens.spacing.xs,
     },
     backButtonText: {
-        color: theme.colors.primary,
-        fontSize: theme.typography.bodyLarge,
-        fontWeight: theme.typography.weight.bold,
+        color: tokens.colors.action,
+        fontSize: 16,
+        fontWeight: '700',
     },
     message: {
-        color: theme.colors.textSecondary,
-        fontSize: theme.typography.label,
-        marginTop: theme.spacing.sm,
+        color: tokens.colors.bodyText,
+        fontSize: 14,
+        marginTop: tokens.spacing.md,
         textAlign: 'center',
     },
     successMessage: {
-        color: theme.states.success.foreground,
-        fontWeight: theme.typography.weight.semiBold,
+        color: tokens.colors.registrationSuccessText,
+        fontWeight: '600',
     },
 });

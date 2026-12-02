@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
-import { theme } from '@/theme';
+import { tokens } from '@/shared/theme/tokens';
 
 export default function LogoSection() {
   return (
@@ -9,7 +9,7 @@ export default function LogoSection() {
         <MaterialCommunityIcons
           name="wrench-outline"
           size={18}
-          color={theme.colors.surface}
+          color={tokens.colors.onAction}
         />
       </View>
     
@@ -29,28 +29,28 @@ const styles = StyleSheet.create({
   logo: {
     width: 40,
     height: 40,
-    borderRadius: theme.radius.small,
-    backgroundColor: theme.colors.primary,
+    borderRadius: tokens.radii.md,
+    backgroundColor: tokens.colors.action,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
   title: {
-    fontSize: theme.typography.body,
-    fontFamily: theme.typography.fontFamily,
-    fontWeight: theme.typography.weight.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.xs,
-    marginTop: theme.spacing.xs,
-    marginLeft: theme.spacing.xs
+    fontSize: 15,
+    fontFamily: 'sans-serif',
+    fontWeight: 'bold',
+    color: tokens.colors.text,
+    marginBottom: tokens.spacing.sm,
+    marginTop: tokens.spacing.sm,
+    marginLeft: tokens.spacing.sm
   },
 
   title2: {
-    fontSize: theme.typography.body,
-    fontFamily: theme.typography.fontFamily,
-    fontWeight: theme.typography.weight.extraBold,
-    color: theme.colors.primary,
-    marginBottom: theme.spacing.xs,
-    marginTop: theme.spacing.xs
+    fontSize: 15,
+    fontFamily: 'sans-serif',
+    fontWeight: '900',
+    color: tokens.colors.action,
+    marginBottom: tokens.spacing.sm,
+    marginTop: tokens.spacing.sm
   },
 });

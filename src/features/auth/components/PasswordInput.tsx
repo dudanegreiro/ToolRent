@@ -1,5 +1,5 @@
-import { theme } from '@/theme';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { tokens } from '@/shared/theme/tokens';
 
 interface PasswordInputProps {
   value: string;
@@ -20,8 +20,10 @@ export default function PasswordInput({
     <View style={styles.container}>
       <TextInput
         style={styles.input}
+        accessibilityLabel="Senha"
+        accessibilityRole="text"
         placeholder="Digite sua senha"
-        placeholderTextColor={theme.colors.textMuted}
+        placeholderTextColor={tokens.colors.placeholderMuted}
         value={value}
         onChangeText={onChangeText}
         secureTextEntry={!showPassword}
@@ -36,6 +38,9 @@ export default function PasswordInput({
         onPress={onToggleShowPassword}
         style={styles.showPasswordButton}
         hitSlop={{ top: 10, right: 10, bottom: 10, left: 10 }}
+        accessibilityRole="button"
+        accessibilityLabel={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+        accessibilityState={{ expanded: showPassword }}
       >
         <Text style={styles.showPasswordText}>
           {showPassword ? 'Ocultar' : 'Mostrar'}
@@ -51,27 +56,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.medium,
-    backgroundColor: theme.colors.surfaceSubtle,
-    marginBottom: theme.spacing.xs,
+    borderColor: tokens.colors.border,
+    borderRadius: tokens.radii.lg,
+    backgroundColor: tokens.colors.alternateSurface,
+    marginBottom: tokens.spacing.sm,
   },
 
   input: {
     flex: 1,
     height: '100%',
-    paddingHorizontal: theme.spacing.md,
-    fontSize: theme.typography.body,
-    color: theme.colors.text,
+    paddingHorizontal: tokens.spacing.md,
+    fontSize: 15,
+    color: tokens.colors.inputText,
+    opacity: 0.5
   },
 
   showPasswordButton: {
-    paddingHorizontal: theme.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
   },
 
   showPasswordText: {
-    fontSize: theme.typography.small,
-    fontWeight: theme.typography.weight.bold,
-    color: theme.colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '700',
+    color: tokens.colors.bodyText,
   },
 });

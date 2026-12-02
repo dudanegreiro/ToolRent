@@ -5,8 +5,8 @@ import {
   TouchableOpacity,
   View
 } from 'react-native';
-import PasswordInput from '@/features/auth/components/PasswordInput';
-import { theme } from '@/theme';
+import { tokens } from '@/shared/theme/tokens';
+import PasswordInput from './PasswordInput';
 
 interface LoginFormProps {
   email: string;
@@ -39,8 +39,10 @@ export default function LoginForm({
 
       <TextInput
         style={styles.input}
+        accessibilityLabel="E-mail"
+        accessibilityRole="text"
         placeholder="Digite seu e-mail"
-        placeholderTextColor={theme.colors.textMuted}
+        placeholderTextColor={tokens.colors.placeholderMuted}
         value={email}
         onChangeText={onEmailChange}
         keyboardType="email-address"
@@ -68,6 +70,8 @@ export default function LoginForm({
       <TouchableOpacity
         style={styles.forgotContainer}
         onPress={onForgotPassword}
+        accessibilityRole="button"
+        accessibilityLabel="Esqueci minha senha"
       >
         <Text style={styles.forgotText}>Esqueci minha senha</Text>
       </TouchableOpacity>
@@ -77,8 +81,11 @@ export default function LoginForm({
         onPress={onLogin}
         disabled={loading}
         activeOpacity={0.8}
+        accessibilityRole="button"
+        accessibilityLabel={loading ? 'Entrando' : 'Entrar'}
+        accessibilityState={{ disabled: loading }}
       >
-        <Text style={[styles.loginButtonText, loading && styles.loginButtonTextDisabled]}>
+        <Text style={styles.loginButtonText}>
           {loading ? 'AGUARDE...' : 'ENTRAR'}
         </Text>
       </TouchableOpacity>
@@ -88,77 +95,76 @@ export default function LoginForm({
 
 const styles = StyleSheet.create({
   form: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.radius.panel,
-    padding: theme.spacing.lg,
-    fontFamily: theme.typography.fontFamily,
-    boxShadow: theme.shadows.panel,
+    backgroundColor: tokens.colors.surface,
+    borderRadius: tokens.radii.xl,
+    padding: tokens.spacing.lg,
+    fontFamily: 'sans-serif',
+    boxShadow: tokens.shadows.form,
     elevation: 4,
   },
 
   formTitle: {
-    fontSize: theme.typography.title,
-    fontWeight: theme.typography.weight.bold,
-    color: theme.colors.text,
-    marginBottom: theme.spacing.lg,
+    fontSize: 24,
+    fontWeight: '700',
+    color: tokens.colors.text,
+    marginBottom: tokens.spacing.lg,
   },
 
   label: {
-    fontSize: theme.typography.label,
-    fontWeight: theme.typography.weight.semiBold,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.xs,
+    fontSize: 14,
+    fontWeight: '600',
+    color: tokens.colors.bodyText,
+    marginBottom: tokens.spacing.sm,
+    opacity: 0.5
   },
 
   input: {
     height: 52,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.medium,
-    paddingHorizontal: theme.spacing.md,
-    fontSize: theme.typography.body,
-    color: theme.colors.text,
-    backgroundColor: theme.colors.surfaceSubtle,
-    marginBottom: theme.spacing.md,
+    borderColor: tokens.colors.border,
+    borderRadius: tokens.radii.lg,
+    paddingHorizontal: tokens.spacing.md,
+    fontSize: 15,
+    color: tokens.colors.inputText,
+    backgroundColor: tokens.colors.alternateSurface,
+    marginBottom: tokens.spacing.md,
+    opacity: 0.5
   },
 
   errorText: {
-    color: theme.states.error.foreground,
-    fontSize: theme.typography.small,
-    fontWeight: theme.typography.weight.semiBold,
-    marginBottom: theme.spacing.sm,
+    color: tokens.colors.alert,
+    fontSize: 13,
+    fontWeight: '600',
+    marginBottom: tokens.spacing.md,
     lineHeight: 18,
   },
 
   forgotContainer: {
     alignItems: 'flex-end',
-    marginBottom: theme.spacing.lg,
+    marginBottom: tokens.spacing.lg,
   },
 
   forgotText: {
-    color: theme.colors.primary,
-    fontSize: theme.typography.small,
-    fontWeight: theme.typography.weight.semiBold,
+    color: tokens.colors.action,
+    fontSize: 13,
+    fontWeight: '600',
   },
 
   loginButton: {
     height: 52,
-    backgroundColor: theme.colors.primary,
-    borderRadius: theme.radius.medium,
+    backgroundColor: tokens.colors.action,
+    borderRadius: tokens.radii.lg,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
   loginButtonDisabled: {
-    backgroundColor: theme.states.disabled.background,
+    opacity: 0.7,
   },
 
   loginButtonText: {
-    color: theme.colors.surface,
-    fontSize: theme.typography.bodyLarge,
-    fontWeight: theme.typography.weight.bold,
-  },
-  loginButtonTextDisabled: {
-    color: theme.states.disabled.foreground,
+    color: tokens.colors.onAction,
+    fontSize: 16,
+    fontWeight: '700',
   },
 });
