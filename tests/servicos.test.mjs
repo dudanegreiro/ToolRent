@@ -6,11 +6,14 @@ import { test } from 'node:test';
 
 import { listarMeusAnuncios, publicarAnuncio } from '../src/features/anuncios/services/anuncioService.ts';
 import {
+    avaliarAluguel,
+    concluirAluguel,
     filtrarAlugueisPorData,
     listarMeusAlugueis,
     solicitarAluguel,
 } from '../src/features/alugueis/services/aluguelService.ts';
 import {
+    adicionarNegociacaoConfirmada,
     enviarNegociacao,
     listarConversa,
     reenviarNegociacao,
@@ -124,15 +127,17 @@ test('publicarAnuncio nao manda os caminhos locais das fotos para o backend', as
     assert.equal(ferramentas.criadas[0].fotosLocais, undefined);
 });
 
-test('publicarAnuncio nao cria a ferramenta se uma foto falhar', async () => {
+test('[US20/US21/RF13/RNF26/RNF29] falha ao enviar foto preserva selecao e nao publica anuncio', async () => {
     const ferramentas = criarFerramentasFalsas();
+    const anuncio = anuncioDeExemplo();
 
     await assert.rejects(
-        publicarAnuncio(ferramentas, fotosComErro, anuncioDeExemplo()),
+        publicarAnuncio(ferramentas, fotosComErro, anuncio),
         { message: 'Não foi possível enviar a foto.' },
     );
 
     assert.equal(ferramentas.criadas.length, 0);
+    assert.deepEqual(anuncio.fotosLocais, ['file:///foto-a.jpg', 'file:///foto-b.jpg']);
 });
 
 test('publicarAnuncio rejeita lista vazia antes de enviar fotos', async () => {
@@ -267,6 +272,22 @@ test('listarConversa mantém mensagens e propostas em ordem cronológica estáve
     assert.deepEqual(historico.map((item) => item.id), [2, 1, 3]);
 });
 
+test('adicionarNegociacaoConfirmada atualiza o histórico em ordem sem duplicar o registro', () => {
+    const anterior = [
+        { id: 2, data: '2026-03-02T10:00:00Z' },
+        { id: 1, data: '2026-03-01T10:00:00Z' },
+    ];
+    const confirmada = { id: 2, data: '2026-03-03T10:00:00Z' };
+
+    const atualizado = adicionarNegociacaoConfirmada(anterior, confirmada);
+
+    assert.deepEqual(atualizado, [
+        { id: 1, data: '2026-03-01T10:00:00Z' },
+        confirmada,
+    ]);
+    assert.deepEqual(anterior[0], { id: 2, data: '2026-03-02T10:00:00Z' });
+});
+
 test('enviarNegociacao valida conteúdo e bloqueia envio duplicado antes do repositório', async () => {
     const chamadas = [];
     const repositorio = {
@@ -313,6 +334,60 @@ test('enviarNegociacao valida conteúdo e bloqueia envio duplicado antes do repo
         valor_proposto: 1.15,
     }, []);
     assert.equal(chamadas[0].payload.valor_proposto, 1.15);
+});
+
+test('[US34/RF35/RNF04/RNF29] falha no envio preserva rascunho e histórico da conversa', async () => {
+    const rascunho = { tipo: 'MENSAGEM', mensagem: '  Ainda quero alugar  ' };
+    const historico = [{
+        id: 2,
+        usuario_id: 8,
+        tipo: 'MENSAGEM',
+        mensagem: 'Olá',
+        valor_proposto: null,
+    }];
+    const repository = {
+        async enviar() {
+            throw new Error('Servidor indisponível.');
+        },
+    };
+
+    await assert.rejects(
+        enviarNegociacao(repository, 7, 8, rascunho, historico),
+        { message: 'Servidor indisponível.' },
+    );
+
+    assert.deepEqual(rascunho, { tipo: 'MENSAGEM', mensagem: '  Ainda quero alugar  ' });
+    assert.deepEqual(historico, [{
+        id: 2,
+        usuario_id: 8,
+        tipo: 'MENSAGEM',
+        mensagem: 'Olá',
+        valor_proposto: null,
+    }]);
+});
+
+test('[US26/RF26/RNF04/RNF29] falha ao solicitar aluguel preserva datas digitadas', async () => {
+    const formulario = {
+        ferramenta_id: 7,
+        data_inicio: '02/01/2026',
+        data_fim: '05/01/2026',
+    };
+    const repository = {
+        async solicitar() {
+            throw new Error('Servidor indisponível.');
+        },
+    };
+
+    await assert.rejects(
+        solicitarAluguel(repository, formulario, 1, new Date(2026, 0, 1)),
+        { message: 'Servidor indisponível.' },
+    );
+
+    assert.deepEqual(formulario, {
+        ferramenta_id: 7,
+        data_inicio: '02/01/2026',
+        data_fim: '05/01/2026',
+    });
 });
 
 test('reenviarNegociacao exige ação sobre registro próprio e encaminha sua referência', async () => {
@@ -424,4 +499,71 @@ test('filtrarAlugueisPorData separa solicitacoes futuras e anteriores', () => {
         [1],
     );
     assert.deepEqual(filtrarAlugueisPorData(alugueis, 'todos', hoje), alugueis);
+});
+
+test('avaliarAluguel rejeita campos invalidos antes de chamar o repositorio', async () => {
+    const chamadas = [];
+    const repositorio = {
+        async avaliar(id, payload) {
+            chamadas.push({ id, payload });
+        },
+    };
+    const aluguel = {
+        id: 8,
+        concluido: true,
+        avaliado: false,
+    };
+
+    for (const payload of [
+        { nota: 0, comentario: '' },
+        { nota: 6, comentario: '' },
+        { nota: 2.5, comentario: '' },
+        { nota: 5, comentario: 'x'.repeat(501) },
+    ]) {
+        await assert.rejects(avaliarAluguel(repositorio, aluguel, payload));
+    }
+
+    await assert.rejects(
+        avaliarAluguel(repositorio, { ...aluguel, concluido: false }, { nota: 5, comentario: '' }),
+        { message: 'O aluguel precisa estar concluído antes da avaliação.' },
+    );
+    await assert.rejects(
+        avaliarAluguel(repositorio, { ...aluguel, avaliado: true }, { nota: 5, comentario: '' }),
+        { message: 'Este aluguel já foi avaliado.' },
+    );
+    assert.deepEqual(chamadas, []);
+});
+
+test('avaliarAluguel normaliza comentario e envia somente uma nota valida', async () => {
+    const chamadas = [];
+    const repositorio = {
+        async avaliar(id, payload) {
+            chamadas.push({ id, payload });
+        },
+    };
+
+    await avaliarAluguel(repositorio, {
+        id: 8,
+        concluido: true,
+        avaliado: false,
+    }, { nota: 4, comentario: '  Bom atendimento  ' });
+
+    assert.deepEqual(chamadas, [{ id: 8, payload: { nota: 4, comentario: 'Bom atendimento' } }]);
+});
+
+test('concluirAluguel permite confirmacao explicita e bloqueia repeticao antes da requisicao', async () => {
+    let chamadas = 0;
+    const repositorio = {
+        async concluir() {
+            chamadas += 1;
+        },
+    };
+    const aluguel = { id: 8, data_fim: '2026-01-10', concluido: false };
+
+    await concluirAluguel(repositorio, aluguel);
+    await assert.rejects(
+        concluirAluguel(repositorio, { ...aluguel, concluido: true }),
+        { message: 'Este aluguel já foi concluído.' },
+    );
+    assert.equal(chamadas, 1);
 });
