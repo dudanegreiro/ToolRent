@@ -1,5 +1,6 @@
 import { theme } from '@/theme';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { tokens } from '@/shared/theme/tokens';
 
 interface PasswordInputProps {
   value: string;
