@@ -18,7 +18,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
 }));
 
-jest.mock('@/features/auth/useSession', () => ({
+jest.mock('@/features/auth/hooks/useSession', () => ({
   useSession: () => ({
     session: { usuarioId: '7', email: 'caio@example.test', nome: 'Caio' },
     logout: jest.fn(),
@@ -28,7 +28,7 @@ jest.mock('@/features/auth/useSession', () => ({
 
 jest.mock('@/features/auth/api/authHttp', () => ({
   authHttp: {
-    buscarPorId: (...args) => mockBuscarPorId(...args),
+    buscarPerfil: (...args) => mockBuscarPorId(...args),
     atualizar: jest.fn(),
   },
 }));
@@ -56,9 +56,8 @@ function profile() {
 
 beforeEach(() => {
   mockBuscarPorId.mockResolvedValue(profile());
-  mockAtualizarPerfil.mockImplementation(async (_repository, id, dados) => ({
-    id,
-    email: 'caio@example.test',
+  mockAtualizarPerfil.mockImplementation(async (_repository, dados) => ({
+    ...profile(),
     ...dados,
   }));
   mockUpdateSession.mockResolvedValue(undefined);

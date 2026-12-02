@@ -1,4 +1,4 @@
-import { useSession } from '@/features/auth/useSession';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {

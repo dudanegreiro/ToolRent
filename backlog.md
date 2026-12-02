@@ -177,7 +177,7 @@ Como locatário, quero cancelar antes da confirmação.
 ### US31 — Concluir aluguel
 Como locador ou locatário autorizado, quero concluir uma reserva entregue e validada.
 
-**Critério verificável:** qualquer participante autenticado pode confirmar explicitamente a conclusão após validar a entrega; a conclusão é persistida e não pode ser repetida. A data prevista de fim não conclui o aluguel automaticamente.
+**Critério verificável (US29–US31):** somente o locador aprova ou recusa uma solicitação pendente; somente o locatário cancela uma solicitação pendente; qualquer participante pode cancelar um aluguel aprovado antes do início e concluir um aluguel aprovado após a data final, mediante confirmação explícita. A data prevista de fim não conclui o aluguel automaticamente. Transições inválidas retornam conflito e cada mudança é registrada com participante e instante.
 **Origem:** RF32 e RN26–RN28.
 **Evidência automatizada (2026-12-02):** `cd backend && ./tutorial-env/bin/python manage.py test toolrent --verbosity 1` (33 testes aprovados), incluindo autorização, conclusão explícita persistida e rejeição de repetição; `npm test` (64 testes aprovados) e `npx tsc --noEmit`.
 **Defeitos identificados:** nenhum nos testes executados.
@@ -216,12 +216,12 @@ Como usuário, quero enviar mensagens ao outro participante.
 Como participante autorizado, quero avaliar uma locação concluída.
 
 **Origem:** US31, RF36, RF37, RN31, RN32 e RN33.
-**Critério verificável:** somente participantes autenticados avaliam aluguel concluído; a nota é obrigatória e inteira de 1 a 5, o comentário é opcional e limitado a 500 caracteres, valores inválidos não são enviados e o aluguel recebe no máximo uma avaliação.
+**Critério verificável:** somente locador ou locatário autenticado de um aluguel concluído pode registrar nota inteira de 1 a 5 e comentário opcional de até 500 caracteres; cada participante avalia uma única vez por aluguel. Valores inválidos não são enviados e os participantes podem consultar as avaliações do aluguel.
 **Evidência automatizada (2026-12-02):** `cd backend && ./tutorial-env/bin/python manage.py test toolrent --verbosity 1` (33 testes aprovados); `npm test` (64 testes aprovados, 0 falhas); `npx tsc --noEmit`; `cd backend && ./tutorial-env/bin/python manage.py check`; `cd backend && ./tutorial-env/bin/python manage.py makemigrations --check --dry-run` (sem erros). Cobertos bloqueio pré-conclusão, autorização, conclusão explícita única, nota/comentário inválidos, avaliação única e validação no serviço antes da chamada ao repositório.
 **Defeitos identificados:** nenhum nas verificações executadas.
 **Necessidade pendente, não é defeito:** não foi conduzido teste de utilidade com participante externo ao desenvolvimento; portanto, não há observações de participante.
 **Clarificação de requisito registrada:** a conclusão exige confirmação explícita de participante após entrega e validação; não é automática pela data prevista. A avaliação fica disponível somente após essa confirmação.
-**Ponto a priorizar:** RF37 e RN33 mencionam avaliação por avaliador/participante, enquanto o modelo atual permite somente uma avaliação total por aluguel (`OneToOneField`). Confirmar se o produto pretende uma avaliação no total ou uma por participante; os testes atuais verificam o limite global.
+**Unicidade:** a API e a restrição do banco permitem uma avaliação por participante em cada aluguel.
 
 ### US36 — Consultar avaliações
 Como usuário, quero ver média e comentários relevantes.

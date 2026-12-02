@@ -1,61 +1,92 @@
 import { useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { aluguelHttp } from '@/features/alugueis/api/aluguelHttp';
-import { concluirAluguel, type AluguelResumo } from '@/features/alugueis/services/aluguelService';
+import {
+    listarAcoesAluguel,
+    transicionarAluguel,
+    type AcaoAluguel,
+    type AluguelResumo,
+} from '@/features/alugueis/services/aluguelService';
 import { AvaliacaoAluguelForm } from './AvaliacaoAluguelForm';
 
 type Props = {
     aluguel: AluguelResumo;
+    usuarioId: number;
     onAtualizado: () => void;
 };
 
-export function AluguelActions({ aluguel, onAtualizado }: Props) {
-    const [concluidoLocal, setConcluidoLocal] = useState(false);
-    const [concluindo, setConcluindo] = useState(false);
-    const [erro, setErro] = useState<string | null>(null);
-    const concluido = aluguel.concluido || concluidoLocal;
+const rotulos: Record<AcaoAluguel, string> = {
+    APROVAR: 'Aprovar solicitação',
+    RECUSAR: 'Recusar solicitação',
+    CANCELAR: 'Cancelar aluguel',
+    CONCLUIR: 'Concluir aluguel',
+};
 
-    const concluir = async () => {
+export function AluguelActions({ aluguel, usuarioId, onAtualizado }: Props) {
+    const [acaoEmAndamento, setAcaoEmAndamento] = useState<AcaoAluguel | null>(null);
+    const [erro, setErro] = useState<string | null>(null);
+    const acoes = listarAcoesAluguel(aluguel, usuarioId);
+
+    const executar = async (acao: AcaoAluguel) => {
         setErro(null);
-        setConcluindo(true);
+        setAcaoEmAndamento(acao);
         try {
-            await concluirAluguel(aluguelHttp, aluguel);
-            setConcluidoLocal(true);
-            onAtualizado();
+            await transicionarAluguel(aluguelHttp, aluguel.id, acao);
+            await onAtualizado();
         } catch (requestError) {
-            setErro(requestError instanceof Error ? requestError.message : 'Não foi possível concluir o aluguel.');
+            setErro(requestError instanceof Error ? requestError.message : 'Não foi possível atualizar o aluguel.');
         } finally {
-            setConcluindo(false);
+            setAcaoEmAndamento(null);
         }
     };
 
-    if (concluido) {
+    const confirmar = (acao: AcaoAluguel) => {
+        if (acao === 'CANCELAR') {
+            Alert.alert(
+                'Cancelar aluguel?',
+                'Esta ação encerra o aluguel e não pode ser desfeita.',
+                [
+                    { text: 'Manter aluguel', style: 'cancel' },
+                    { text: 'Cancelar aluguel', style: 'destructive', onPress: () => void executar(acao) },
+                ],
+            );
+            return;
+        }
+        void executar(acao);
+    };
+
+    if (aluguel.status === 'CONCLUIDO') {
         return (
             <AvaliacaoAluguelForm
-                aluguel={{ ...aluguel, concluido: true }}
+                aluguel={aluguel}
                 onAvaliada={onAtualizado}
             />
         );
     }
 
+    if (acoes.length === 0) {
+        return null;
+    }
+
     return (
         <View style={styles.container}>
             <Text style={styles.title}>{aluguel.ferramenta_nome}</Text>
-            <Text style={styles.subtitle}>Confirme a conclusão</Text>
-            <Text style={styles.description}>
-                Depois da entrega e validação, qualquer participante pode concluir este aluguel.
-            </Text>
             {erro ? <Text style={styles.error}>{erro}</Text> : null}
-            <TouchableOpacity
-                style={[styles.button, concluindo && styles.disabledButton]}
-                onPress={() => void concluir()}
-                disabled={concluindo}
-                accessibilityRole="button"
-            >
-                <Text style={styles.buttonText}>
-                    {concluindo ? 'Concluindo...' : 'Concluir aluguel'}
-                </Text>
-            </TouchableOpacity>
+            <View style={styles.actions}>
+                {acoes.map((acao) => (
+                    <TouchableOpacity
+                        key={acao}
+                        style={[styles.button, acaoEmAndamento !== null && styles.disabledButton]}
+                        onPress={() => confirmar(acao)}
+                        disabled={acaoEmAndamento !== null}
+                        accessibilityRole="button"
+                    >
+                        <Text style={styles.buttonText}>
+                            {acaoEmAndamento === acao ? 'Atualizando...' : rotulos[acao]}
+                        </Text>
+                    </TouchableOpacity>
+                ))}
+            </View>
         </View>
     );
 }
@@ -63,10 +94,9 @@ export function AluguelActions({ aluguel, onAtualizado }: Props) {
 const styles = StyleSheet.create({
     container: { backgroundColor: '#FFFFFF', borderColor: '#D5DDE1', borderRadius: 12, borderWidth: 1, marginTop: 12, padding: 14 },
     title: { color: '#1F3D4A', fontSize: 15, fontWeight: '700' },
-    subtitle: { color: '#1F3D4A', fontSize: 14, fontWeight: '600', marginTop: 4 },
-    description: { color: '#56636A', fontSize: 13, lineHeight: 19, marginTop: 6 },
     error: { color: '#B42318', fontSize: 13, marginTop: 8 },
-    button: { alignItems: 'center', backgroundColor: '#1F3D4A', borderRadius: 8, justifyContent: 'center', marginTop: 12, minHeight: 48 },
+    actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+    button: { alignItems: 'center', backgroundColor: '#1F3D4A', borderRadius: 8, justifyContent: 'center', minHeight: 48, paddingHorizontal: 12 },
     disabledButton: { opacity: 0.5 },
     buttonText: { color: '#FFFFFF', fontWeight: '700' },
 });

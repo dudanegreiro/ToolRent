@@ -1,7 +1,13 @@
 export type ProfileField = 'nome' | 'telefone' | 'senha';
 
 export function validarNomePerfil(nome: string): string {
-  return nome.trim() ? '' : 'Informe seu nome.';
+  if (!nome.trim()) {
+    return 'Informe seu nome.';
+  }
+  if (nome.trim().length > 100) {
+    return 'O nome pode ter no máximo 100 caracteres.';
+  }
+  return '';
 }
 
 export function validarTelefonePerfil(telefone: string): string {

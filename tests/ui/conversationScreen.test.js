@@ -9,6 +9,7 @@ const mockRouter = {
   replace: jest.fn(),
 };
 const mockListar = jest.fn();
+const mockListarAlugueis = jest.fn();
 const mockEnviar = jest.fn();
 const mockReenviar = jest.fn();
 
@@ -17,7 +18,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
 }));
 
-jest.mock('@/features/auth/useSession', () => ({
+jest.mock('@/features/auth/hooks/useSession', () => ({
   useSession: () => ({ session: { usuarioId: '8' } }),
 }));
 
@@ -29,11 +30,18 @@ jest.mock('@/features/alugueis/api/conversaHttp', () => ({
   },
 }));
 
+jest.mock('@/features/alugueis/api/aluguelHttp', () => ({
+  aluguelHttp: {
+    listar: (...args) => mockListarAlugueis(...args),
+  },
+}));
+
 jest.mock('@expo/vector-icons', () => ({
   MaterialCommunityIcons: () => null,
 }));
 
 beforeEach(() => {
+  mockListarAlugueis.mockResolvedValue([{ id: 31, status: 'SOLICITADO' }]);
   mockListar.mockResolvedValue([]);
   mockEnviar.mockImplementation(async (_aluguelId, payload) => ({
     id: 41,

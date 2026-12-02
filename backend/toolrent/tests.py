@@ -4,7 +4,16 @@ from django.contrib.auth.hashers import make_password
 from django.core import signing
 from django.test import TestCase
 
-from toolrent.models import Aluguel, Avaliacao, Categoria, Ferramenta, Negociacao, Usuario
+from toolrent.models import (
+    Aluguel,
+    AluguelHistorico,
+    Avaliacao,
+    Categoria,
+    Ferramenta,
+    Localizacao,
+    Negociacao,
+    Usuario,
+)
 
 
 class FerramentaUpdateAPITest(TestCase):
@@ -174,13 +183,14 @@ class FerramentaUpdateAPITest(TestCase):
             'nome': 'Lixadeira',
             'marca': 'Bosch',
             'modelo': 'GEX',
-            'estado_conservacao': 'Boa',
+            'estado_conservacao': 'Bom',
             'descricao': 'Lixadeira orbital',
             'preco_diaria': 45,
             'preco_semanal': 280,
             'endereco': 'Rua 1',
             'bairro': 'Centro',
             'cidade': 'Palmas',
+            'foto_ids': [],
             'usuario_id': self.outro_usuario.id,
             'categoria_id': self.categoria.id,
         }
@@ -254,6 +264,63 @@ class FerramentaUpdateAPITest(TestCase):
         ids = [item['id'] for item in response.json()]
         self.assertEqual(ids, [segunda.id])
 
+    def test_listar_ferramentas_busca_descricao_e_combina_filtros_de_localizacao(self):
+        self.ferramenta.descricao = 'Ferramenta para concreto'
+        self.ferramenta.save(update_fields=['descricao'])
+        Localizacao.objects.create(
+            ferramenta=self.ferramenta,
+            endereco='Rua 1',
+            bairro='Centro',
+            cidade='Palmas',
+        )
+        ferramenta_de_outra_cidade = Ferramenta.objects.create(
+            nome='Furadeira',
+            marca='Bosch',
+            modelo='GSR',
+            estado_conservacao='Novo',
+            descricao='Ferramenta para concreto',
+            itens_inclusos='Broca',
+            preco_diaria=45,
+            preco_semanal=250,
+            periodo_minimo=1,
+            disponibilidade=True,
+            data_cadastro='2024-01-01',
+            usuario=self.outro_usuario,
+            categoria=self.categoria,
+        )
+        Localizacao.objects.create(
+            ferramenta=ferramenta_de_outra_cidade,
+            endereco='Rua 2',
+            bairro='Centro',
+            cidade='Gurupi',
+        )
+
+        response = self.client.get(
+            '/api/ferramentas',
+            {
+                'texto': 'concreto',
+                'categoria_id': self.categoria.id,
+                'disponibilidade': 'true',
+                'preco_min': '40',
+                'preco_max': '60',
+                'cidade': 'pal',
+                'bairro': 'cent',
+                'ordenar': 'menor',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item['id'] for item in response.json()], [self.ferramenta.id])
+        self.assertEqual(response.json()[0]['cidade'], 'Palmas')
+        self.assertEqual(response.json()[0]['bairro'], 'Centro')
+
+    def test_listar_ferramentas_rejeita_parametros_de_localizacao_longos(self):
+        cidade_longa = self.client.get('/api/ferramentas', {'cidade': 'x' * 101})
+        busca_longa = self.client.get('/api/ferramentas', {'texto': 'x' * 201})
+
+        self.assertEqual(cidade_longa.status_code, 400)
+        self.assertEqual(busca_longa.status_code, 400)
+
     def test_listar_ferramentas_rejeita_faixa_invalida(self):
         response = self.client.get(
             '/api/ferramentas',
@@ -300,7 +367,15 @@ class FerramentaUpdateAPITest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['valor_total'], 640)
+        self.assertEqual(response.json()['status'], Aluguel.Status.SOLICITADO)
+        self.assertEqual(response.json()['locatario_id'], self.usuario.id)
+        self.assertIn('data_criacao', response.json())
+        self.assertIn('data_atualizacao', response.json())
         self.assertEqual(Aluguel.objects.count(), 1)
+        historico = AluguelHistorico.objects.get(aluguel_id=response.json()['id'])
+        self.assertIsNone(historico.status_anterior)
+        self.assertEqual(historico.status_novo, Aluguel.Status.SOLICITADO)
+        self.assertEqual(historico.usuario, self.usuario)
 
     def test_solicitar_aluguel_rejeita_periodo_invalido_e_menor_que_o_minimo(self):
         inicio = date.today() + timedelta(days=2)
@@ -328,6 +403,25 @@ class FerramentaUpdateAPITest(TestCase):
         ]
 
         self.assertTrue(all(response.status_code == 400 for response in respostas))
+        self.assertEqual(Aluguel.objects.count(), 0)
+
+    def test_solicitar_aluguel_rejeita_ferramenta_indisponivel(self):
+        self.ferramenta_de_outro.disponibilidade = False
+        self.ferramenta_de_outro.save(update_fields=['disponibilidade'])
+        inicio = date.today() + timedelta(days=2)
+
+        response = self.client.post(
+            '/api/alugueis',
+            data={
+                'ferramenta_id': self.ferramenta_de_outro.id,
+                'data_inicio': inicio.isoformat(),
+                'data_fim': (inicio + timedelta(days=2)).isoformat(),
+            },
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(response.status_code, 400)
         self.assertEqual(Aluguel.objects.count(), 0)
 
     def test_solicitar_aluguel_requer_sessao_e_nao_permite_reservar_propria_ferramenta(self):
@@ -377,6 +471,335 @@ class FerramentaUpdateAPITest(TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(Aluguel.objects.count(), 1)
+
+    def test_solicitar_aluguel_ignora_reservas_recusadas_ou_canceladas(self):
+        inicio = date.today() + timedelta(days=2)
+        for status in (Aluguel.Status.RECUSADO, Aluguel.Status.CANCELADO):
+            Aluguel.objects.create(
+                ferramenta=self.ferramenta_de_outro,
+                locatario=self.usuario,
+                data_inicio=inicio,
+                data_fim=inicio + timedelta(days=4),
+                valor_total=200,
+                status=status,
+            )
+
+        response = self.client.post(
+            '/api/alugueis',
+            data={
+                'ferramenta_id': self.ferramenta_de_outro.id,
+                'data_inicio': inicio.isoformat(),
+                'data_fim': (inicio + timedelta(days=4)).isoformat(),
+            },
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Aluguel.objects.filter(
+            ferramenta=self.ferramenta_de_outro,
+            status=Aluguel.Status.SOLICITADO,
+        ).count(), 1)
+
+    def test_transicoes_de_aluguel_autorizam_participantes_e_registram_historico(self):
+        aluguel = Aluguel.objects.create(
+            ferramenta=self.ferramenta_de_outro,
+            locatario=self.usuario,
+            data_inicio=date.today() - timedelta(days=2),
+            data_fim=date.today() + timedelta(days=1),
+            valor_total=160,
+        )
+        url = f'/api/alugueis/{aluguel.id}/transicao'
+
+        locatario_aprova = self.client.post(
+            url,
+            data={'acao': 'APROVAR'},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+        aprovado = self.client.post(
+            url,
+            data={'acao': 'APROVAR'},
+            content_type='application/json',
+            **self.authorization_for(self.outro_usuario),
+        )
+        concluir_antes_do_fim = self.client.post(
+            url,
+            data={'acao': 'CONCLUIR'},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+        cancelamento_invalido = self.client.post(
+            url,
+            data={'acao': 'CANCELAR'},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+        aluguel.data_fim = date.today()
+        aluguel.save(update_fields=['data_fim'])
+        concluido = self.client.post(
+            url,
+            data={'acao': 'CONCLUIR'},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(locatario_aprova.status_code, 403)
+        self.assertEqual(aprovado.status_code, 200)
+        self.assertEqual(aprovado.json()['status'], Aluguel.Status.APROVADO)
+        self.assertEqual(concluir_antes_do_fim.status_code, 409)
+        self.assertEqual(cancelamento_invalido.status_code, 409)
+        self.assertEqual(concluido.status_code, 200)
+        self.assertEqual(concluido.json()['status'], Aluguel.Status.CONCLUIDO)
+        historico = list(aluguel.historico.order_by('id'))
+        self.assertEqual(
+            [(item.status_anterior, item.status_novo) for item in historico],
+            [
+                (Aluguel.Status.SOLICITADO, Aluguel.Status.APROVADO),
+                (Aluguel.Status.APROVADO, Aluguel.Status.CONCLUIDO),
+            ],
+        )
+        self.assertEqual(historico[0].usuario, self.outro_usuario)
+        self.assertEqual(historico[1].usuario, self.usuario)
+
+    def test_cancelar_solicitacao_exige_locatario_e_estado_solicitado(self):
+        aluguel = Aluguel.objects.create(
+            ferramenta=self.ferramenta_de_outro,
+            locatario=self.usuario,
+            data_inicio=date.today() + timedelta(days=2),
+            data_fim=date.today() + timedelta(days=4),
+            valor_total=160,
+        )
+        url = f'/api/alugueis/{aluguel.id}/transicao'
+
+        locador_cancela = self.client.post(
+            url,
+            data={'acao': 'CANCELAR'},
+            content_type='application/json',
+            **self.authorization_for(self.outro_usuario),
+        )
+        cancelado = self.client.post(
+            url,
+            data={'acao': 'CANCELAR'},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(locador_cancela.status_code, 403)
+        self.assertEqual(cancelado.status_code, 200)
+        self.assertEqual(cancelado.json()['status'], Aluguel.Status.CANCELADO)
+        self.assertEqual(
+            aluguel.historico.get().status_novo,
+            Aluguel.Status.CANCELADO,
+        )
+
+    def test_ambos_participantes_podem_cancelar_aluguel_aprovado_antes_do_inicio(self):
+        for participante in (self.usuario, self.outro_usuario):
+            aluguel = Aluguel.objects.create(
+                ferramenta=self.ferramenta_de_outro,
+                locatario=self.usuario,
+                data_inicio=date.today() + timedelta(days=2),
+                data_fim=date.today() + timedelta(days=4),
+                valor_total=160,
+                status=Aluguel.Status.APROVADO,
+            )
+            response = self.client.post(
+                f'/api/alugueis/{aluguel.id}/transicao',
+                data={'acao': 'CANCELAR'},
+                content_type='application/json',
+                **self.authorization_for(participante),
+            )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()['status'], Aluguel.Status.CANCELADO)
+            self.assertEqual(
+                aluguel.historico.get().status_novo,
+                Aluguel.Status.CANCELADO,
+            )
+
+    def test_locador_pode_recusar_solicitacao_e_registrar_a_operacao(self):
+        aluguel = Aluguel.objects.create(
+            ferramenta=self.ferramenta_de_outro,
+            locatario=self.usuario,
+            data_inicio=date.today() + timedelta(days=2),
+            data_fim=date.today() + timedelta(days=4),
+            valor_total=160,
+        )
+
+        response = self.client.post(
+            f'/api/alugueis/{aluguel.id}/transicao',
+            data={'acao': 'RECUSAR'},
+            content_type='application/json',
+            **self.authorization_for(self.outro_usuario),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['status'], Aluguel.Status.RECUSADO)
+        self.assertEqual(aluguel.historico.get().usuario, self.outro_usuario)
+        self.assertEqual(
+            aluguel.historico.get().status_novo,
+            Aluguel.Status.RECUSADO,
+        )
+
+    def test_transicao_repetida_nao_altera_estado_ou_duplica_historico(self):
+        aluguel = Aluguel.objects.create(
+            ferramenta=self.ferramenta_de_outro,
+            locatario=self.usuario,
+            data_inicio=date.today() + timedelta(days=2),
+            data_fim=date.today() + timedelta(days=4),
+            valor_total=160,
+        )
+        url = f'/api/alugueis/{aluguel.id}/transicao'
+
+        aprovar = self.client.post(
+            url,
+            data={'acao': 'APROVAR'},
+            content_type='application/json',
+            **self.authorization_for(self.outro_usuario),
+        )
+        repetir = self.client.post(
+            url,
+            data={'acao': 'APROVAR'},
+            content_type='application/json',
+            **self.authorization_for(self.outro_usuario),
+        )
+
+        self.assertEqual(aprovar.status_code, 200)
+        self.assertEqual(repetir.status_code, 409)
+        aluguel.refresh_from_db()
+        self.assertEqual(aluguel.status, Aluguel.Status.APROVADO)
+        self.assertEqual(aluguel.historico.count(), 1)
+
+    def test_transicao_e_historico_sao_restritos_aos_participantes(self):
+        terceiro = Usuario.objects.create(
+            nome='Terceiro',
+            email='terceiro@email.com',
+            cpf='111.222.333-44',
+            senha=make_password('terceira-senha-123'),
+            telefone='11977777777',
+            data_cadastro='2024-01-01',
+        )
+        aluguel = Aluguel.objects.create(
+            ferramenta=self.ferramenta_de_outro,
+            locatario=self.usuario,
+            data_inicio=date.today() + timedelta(days=2),
+            data_fim=date.today() + timedelta(days=4),
+            valor_total=160,
+        )
+
+        transicao = self.client.post(
+            f'/api/alugueis/{aluguel.id}/transicao',
+            data={'acao': 'CANCELAR'},
+            content_type='application/json',
+            **self.authorization_for(terceiro),
+        )
+        historico = self.client.get(
+            f'/api/alugueis/{aluguel.id}/historico',
+            **self.authorization_for(terceiro),
+        )
+
+        self.assertEqual(transicao.status_code, 404)
+        self.assertEqual(historico.status_code, 404)
+
+    def test_avaliacao_exige_aluguel_concluido_e_avaliador_participante(self):
+        terceiro = Usuario.objects.create(
+            nome='Terceiro',
+            email='terceiro@email.com',
+            cpf='111.222.333-44',
+            senha=make_password('terceira-senha-123'),
+            telefone='11977777777',
+            data_cadastro='2024-01-01',
+        )
+        aluguel = Aluguel.objects.create(
+            ferramenta=self.ferramenta_de_outro,
+            locatario=self.usuario,
+            data_inicio=date.today() - timedelta(days=4),
+            data_fim=date.today() - timedelta(days=2),
+            valor_total=160,
+        )
+        url = f'/api/alugueis/{aluguel.id}/avaliacoes'
+        payload = {'nota': 5, 'comentario': '  Ótima experiência.  '}
+
+        sem_sessao = self.client.post(
+            url,
+            data=payload,
+            content_type='application/json',
+        )
+        terceiro_avalia = self.client.post(
+            url,
+            data=payload,
+            content_type='application/json',
+            **self.authorization_for(terceiro),
+        )
+        antes_de_concluir = self.client.post(
+            url,
+            data=payload,
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+        aluguel.status = Aluguel.Status.CONCLUIDO
+        aluguel.save(update_fields=['status'])
+        avaliacao = self.client.post(
+            url,
+            data=payload,
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+        duplicada = self.client.post(
+            url,
+            data=payload,
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+        avaliacao_locador = self.client.post(
+            url,
+            data={'nota': 4, 'comentario': 'Entrega correta.'},
+            content_type='application/json',
+            **self.authorization_for(self.outro_usuario),
+        )
+        consulta = self.client.get(
+            url,
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(sem_sessao.status_code, 401)
+        self.assertEqual(terceiro_avalia.status_code, 404)
+        self.assertEqual(antes_de_concluir.status_code, 409)
+        self.assertEqual(avaliacao.status_code, 200)
+        self.assertEqual(avaliacao.json()['comentario'], 'Ótima experiência.')
+        self.assertEqual(duplicada.status_code, 409)
+        self.assertEqual(avaliacao_locador.status_code, 200)
+        self.assertEqual(consulta.status_code, 200)
+        self.assertEqual(len(consulta.json()), 2)
+        self.assertEqual(Avaliacao.objects.filter(aluguel=aluguel).count(), 2)
+
+    def test_avaliacao_rejeita_nota_fora_da_faixa_e_comentario_longo(self):
+        aluguel = Aluguel.objects.create(
+            ferramenta=self.ferramenta_de_outro,
+            locatario=self.usuario,
+            data_inicio=date.today() - timedelta(days=4),
+            data_fim=date.today() - timedelta(days=2),
+            valor_total=160,
+            status=Aluguel.Status.CONCLUIDO,
+        )
+        url = f'/api/alugueis/{aluguel.id}/avaliacoes'
+
+        nota_invalida = self.client.post(
+            url,
+            data={'nota': 6},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+        comentario_longo = self.client.post(
+            url,
+            data={'nota': 4, 'comentario': 'x' * 501},
+            content_type='application/json',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(nota_invalida.status_code, 400)
+        self.assertEqual(comentario_longo.status_code, 400)
+        self.assertFalse(Avaliacao.objects.filter(aluguel=aluguel).exists())
 
     def test_listar_alugueis_requer_sessao_autenticada(self):
         response = self.client.get('/api/alugueis')
@@ -462,11 +885,17 @@ class FerramentaUpdateAPITest(TestCase):
             data_inicio=fim - timedelta(days=3),
             data_fim=fim,
             valor_total=100,
+            status=Aluguel.Status.APROVADO,
         )
 
     def test_concluir_aluguel_exige_sessao_e_participante(self):
-        aluguel = self.criar_aluguel_com_data_fim(date.today() + timedelta(days=1))
-        sem_sessao = self.client.post(f'/api/alugueis/{aluguel.id}/concluir')
+        aluguel = self.criar_aluguel_com_data_fim()
+        endpoint = f'/api/alugueis/{aluguel.id}/transicao'
+        sem_sessao = self.client.post(
+            endpoint,
+            data={'acao': 'CONCLUIR'},
+            content_type='application/json',
+        )
         terceiro = Usuario.objects.create(
             nome='Terceiro',
             email='terceiro@email.com',
@@ -476,11 +905,15 @@ class FerramentaUpdateAPITest(TestCase):
             data_cadastro='2024-01-01',
         )
         sem_permissao = self.client.post(
-            f'/api/alugueis/{aluguel.id}/concluir',
+            endpoint,
+            data={'acao': 'CONCLUIR'},
+            content_type='application/json',
             **self.authorization_for(terceiro),
         )
         participante = self.client.post(
-            f'/api/alugueis/{aluguel.id}/concluir',
+            endpoint,
+            data={'acao': 'CONCLUIR'},
+            content_type='application/json',
             **self.authorization_for(self.usuario),
         )
 
@@ -488,29 +921,33 @@ class FerramentaUpdateAPITest(TestCase):
         self.assertEqual(sem_permissao.status_code, 404)
         self.assertEqual(participante.status_code, 200)
         aluguel.refresh_from_db()
-        self.assertTrue(aluguel.concluido)
+        self.assertEqual(aluguel.status, Aluguel.Status.CONCLUIDO)
 
     def test_concluir_aluguel_autorizado_permite_uma_unica_transicao(self):
         aluguel = self.criar_aluguel_com_data_fim()
 
         resposta = self.client.post(
-            f'/api/alugueis/{aluguel.id}/concluir',
+            f'/api/alugueis/{aluguel.id}/transicao',
+            data={'acao': 'CONCLUIR'},
+            content_type='application/json',
             **self.authorization_for(self.usuario),
         )
         repeticao = self.client.post(
-            f'/api/alugueis/{aluguel.id}/concluir',
+            f'/api/alugueis/{aluguel.id}/transicao',
+            data={'acao': 'CONCLUIR'},
+            content_type='application/json',
             **self.authorization_for(self.usuario),
         )
 
         self.assertEqual(resposta.status_code, 200)
-        self.assertTrue(resposta.json()['concluido'])
+        self.assertEqual(resposta.json()['status'], Aluguel.Status.CONCLUIDO)
         self.assertEqual(repeticao.status_code, 409)
         aluguel.refresh_from_db()
-        self.assertTrue(aluguel.concluido)
+        self.assertEqual(aluguel.status, Aluguel.Status.CONCLUIDO)
 
     def test_avaliacao_requer_conclusao_e_campos_validos(self):
         aluguel = self.criar_aluguel_com_data_fim()
-        endpoint = f'/api/alugueis/{aluguel.id}/avaliacao'
+        endpoint = f'/api/alugueis/{aluguel.id}/avaliacoes'
         payload_invalido = [
             {'nota': 0, 'comentario': ''},
             {'nota': 6, 'comentario': ''},
@@ -532,17 +969,19 @@ class FerramentaUpdateAPITest(TestCase):
             for payload in payload_invalido
         ]
 
-        self.assertEqual(antes_da_conclusao.status_code, 400)
+        self.assertEqual(antes_da_conclusao.status_code, 409)
         self.assertTrue(all(response.status_code == 400 for response in respostas_invalidas))
         self.assertEqual(Avaliacao.objects.count(), 0)
 
-    def test_avaliacao_autorizada_e_unica_por_aluguel(self):
+    def test_avaliacao_e_unica_por_participante_em_aluguel_concluido(self):
         aluguel = self.criar_aluguel_com_data_fim()
         self.client.post(
-            f'/api/alugueis/{aluguel.id}/concluir',
+            f'/api/alugueis/{aluguel.id}/transicao',
+            data={'acao': 'CONCLUIR'},
+            content_type='application/json',
             **self.authorization_for(self.usuario),
         )
-        endpoint = f'/api/alugueis/{aluguel.id}/avaliacao'
+        endpoint = f'/api/alugueis/{aluguel.id}/avaliacoes'
         terceiro = Usuario.objects.create(
             nome='Terceiro',
             email='terceiro@email.com',
@@ -569,13 +1008,20 @@ class FerramentaUpdateAPITest(TestCase):
             content_type='application/json',
             **self.authorization_for(self.usuario),
         )
+        avaliacao_locador = self.client.post(
+            endpoint,
+            data={'nota': 5, 'comentario': 'Boa ferramenta'},
+            content_type='application/json',
+            **self.authorization_for(self.outro_usuario),
+        )
 
         self.assertEqual(sem_permissao.status_code, 404)
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(resposta.json()['nota'], 4)
         self.assertEqual(resposta.json()['comentario'], 'Boa experiência')
         self.assertEqual(repeticao.status_code, 409)
-        self.assertEqual(Avaliacao.objects.filter(aluguel=aluguel).count(), 1)
+        self.assertEqual(avaliacao_locador.status_code, 200)
+        self.assertEqual(Avaliacao.objects.filter(aluguel=aluguel).count(), 2)
 
     def criar_aluguel_com_conversa(self):
         aluguel = Aluguel.objects.create(
@@ -668,6 +1114,50 @@ class FerramentaUpdateAPITest(TestCase):
         self.assertEqual(body['destinatario_id'], self.outro_usuario.id)
         self.assertEqual(body['mensagem'], 'Vamos combinar a entrega?')
 
+    def test_conversa_encerrada_permanece_visivel_mas_nao_aceita_mensagens_ou_propostas(self):
+        for status in (
+            Aluguel.Status.RECUSADO,
+            Aluguel.Status.CANCELADO,
+            Aluguel.Status.CONCLUIDO,
+        ):
+            aluguel = self.criar_aluguel_com_conversa()
+            original = Negociacao.objects.create(
+                aluguel=aluguel,
+                usuario=self.usuario,
+                destinatario=self.outro_usuario,
+                mensagem='Registro anterior',
+            )
+            aluguel.status = status
+            aluguel.save(update_fields=['status'])
+
+            consulta = self.client.get(
+                f'/api/alugueis/{aluguel.id}/conversa',
+                **self.authorization_for(self.usuario),
+            )
+            envio = self.client.post(
+                f'/api/alugueis/{aluguel.id}/conversa',
+                data={'tipo': 'MENSAGEM', 'mensagem': 'Nova mensagem'},
+                content_type='application/json',
+                **self.authorization_for(self.usuario),
+            )
+            proposta = self.client.post(
+                f'/api/alugueis/{aluguel.id}/conversa',
+                data={'tipo': 'PROPOSTA', 'valor_proposto': 80},
+                content_type='application/json',
+                **self.authorization_for(self.usuario),
+            )
+            reenvio = self.client.post(
+                f'/api/alugueis/{aluguel.id}/conversa',
+                data={'reenviar_id': original.id},
+                content_type='application/json',
+                **self.authorization_for(self.usuario),
+            )
+
+            self.assertEqual(consulta.status_code, 200)
+            self.assertEqual(len(consulta.json()), 1)
+            self.assertEqual(envio.status_code, 409)
+            self.assertEqual(proposta.status_code, 409)
+            self.assertEqual(reenvio.status_code, 409)
     def test_enviar_proposta_valida_com_valor_no_maximo_com_duas_casas(self):
         aluguel = self.criar_aluguel_com_conversa()
 

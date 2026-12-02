@@ -9,8 +9,11 @@ import {
     avaliarAluguel,
     concluirAluguel,
     filtrarAlugueisPorData,
+    listarAcoesAluguel,
+    listarAvaliacoesAluguel,
     listarMeusAlugueis,
     solicitarAluguel,
+    transicionarAluguel,
 } from '../src/features/alugueis/services/aluguelService.ts';
 import {
     adicionarNegociacaoConfirmada,
@@ -18,7 +21,10 @@ import {
     listarConversa,
     reenviarNegociacao,
 } from '../src/features/alugueis/services/conversaService.ts';
-import { adicionarBlobFotoValidado } from '../src/features/ferramentas/domain/fotoBlob.ts';
+import {
+    adicionarBlobFotoValidado,
+    MAX_TAMANHO_FOTO_BYTES,
+} from '../src/features/ferramentas/domain/fotoBlob.ts';
 
 // Repositorio falso de ferramentas: guarda o que foi criado numa lista
 function criarFerramentasFalsas() {
@@ -63,7 +69,7 @@ function criarFerramentasFalsas() {
 // Repositorio falso de fotos que sempre funciona
 const fotosQueFuncionam = {
     async enviar(uri, indice) {
-        return { id: indice, url: `http://localhost:8001/media/fotos/foto-${indice}.jpg` };
+        return { id: indice + 1, url: `http://localhost:8001/media/fotos/foto-${indice}.jpg` };
     },
 };
 
@@ -104,10 +110,7 @@ test('publicarAnuncio envia as fotos e cria a ferramenta', async () => {
 
     assert.equal(criada.id, 99);
     assert.equal(ferramentas.criadas.length, 1);
-    assert.deepEqual(ferramentas.criadas[0].fotos, [
-        'http://localhost:8001/media/fotos/foto-0.jpg',
-        'http://localhost:8001/media/fotos/foto-1.jpg',
-    ]);
+    assert.deepEqual(ferramentas.criadas[0].foto_ids, [1, 2]);
 });
 
 test('publicarAnuncio calcula o preco semanal', async () => {
@@ -138,6 +141,55 @@ test('[US20/US21/RF13/RNF26/RNF29] falha ao enviar foto preserva selecao e nao p
 
     assert.equal(ferramentas.criadas.length, 0);
     assert.deepEqual(anuncio.fotosLocais, ['file:///foto-a.jpg', 'file:///foto-b.jpg']);
+});
+
+test('publicarAnuncio descarta uploads pendentes se uma foto posterior falhar', async () => {
+    const ferramentas = criarFerramentasFalsas();
+    const fotosDescartadas = [];
+    let chamadas = 0;
+    const fotos = {
+        async enviar() {
+            chamadas += 1;
+            if (chamadas === 2) {
+                throw new Error('Arquivo inválido.');
+            }
+            return { id: 8, url: 'https://exemplo.test/foto.jpg' };
+        },
+        async descartar(id) {
+            fotosDescartadas.push(id);
+        },
+    };
+
+    await assert.rejects(
+        publicarAnuncio(ferramentas, fotos, anuncioDeExemplo()),
+        { message: 'Arquivo inválido.' },
+    );
+
+    assert.deepEqual(fotosDescartadas, [8]);
+    assert.equal(ferramentas.criadas.length, 0);
+});
+
+test('publicarAnuncio descarta todas as fotos se a criacao do anuncio falhar', async () => {
+    const ferramentas = criarFerramentasFalsas();
+    ferramentas.criar = async () => {
+        throw new Error('Publicação inválida.');
+    };
+    const fotosDescartadas = [];
+    const fotos = {
+        async enviar(uri, indice) {
+            return { id: indice + 1, url: uri };
+        },
+        async descartar(id) {
+            fotosDescartadas.push(id);
+        },
+    };
+
+    await assert.rejects(
+        publicarAnuncio(ferramentas, fotos, anuncioDeExemplo()),
+        { message: 'Publicação inválida.' },
+    );
+
+    assert.deepEqual(fotosDescartadas, [1, 2]);
 });
 
 test('publicarAnuncio rejeita lista vazia antes de enviar fotos', async () => {
@@ -192,6 +244,18 @@ test('blob de imagem vazio nao e adicionado ao envio', () => {
     assert.throws(
         () => adicionarBlobFotoValidado(formData, new Blob([], { type: 'image/jpeg' }), 'foto.jpg'),
         { message: 'Selecione um arquivo de imagem válido.' },
+    );
+
+    assert.deepEqual([...formData.entries()], []);
+});
+
+test('blob maior que cinco megabytes nao e adicionado ao envio', () => {
+    const formData = new FormData();
+    const foto = new Blob([new Uint8Array(MAX_TAMANHO_FOTO_BYTES + 1)], { type: 'image/jpeg' });
+
+    assert.throws(
+        () => adicionarBlobFotoValidado(formData, foto, 'foto.jpg'),
+        { message: 'Cada foto deve ter no máximo 5 MB.' },
     );
 
     assert.deepEqual([...formData.entries()], []);
@@ -480,6 +544,108 @@ test('listarMeusAlugueis rejeita sessao invalida sem consultar o repositorio', a
     );
 
     assert.equal(chamadas, 0);
+});
+
+test('transicionarAluguel encaminha cada ação do fluxo e valida o identificador', async () => {
+    const chamadas = [];
+    const repository = {
+        async transicionar(aluguelId, acao) {
+            chamadas.push({ aluguelId, acao });
+            const status = {
+                APROVAR: 'APROVADO',
+                RECUSAR: 'RECUSADO',
+                CANCELAR: 'CANCELADO',
+                CONCLUIR: 'CONCLUIDO',
+            }[acao];
+            return { id: aluguelId, status, data_atualizacao: '2026-01-01T00:00:00Z' };
+        },
+        async listarAvaliacoes() {
+            return [];
+        },
+        async avaliar() {
+            throw new Error('não usado neste teste');
+        },
+    };
+
+    for (const [acao, status] of Object.entries({
+        APROVAR: 'APROVADO',
+        RECUSAR: 'RECUSADO',
+        CANCELAR: 'CANCELADO',
+        CONCLUIR: 'CONCLUIDO',
+    })) {
+        assert.deepEqual(await transicionarAluguel(repository, 7, acao), {
+            id: 7,
+            status,
+            data_atualizacao: '2026-01-01T00:00:00Z',
+        });
+    }
+    await assert.rejects(
+        transicionarAluguel(repository, 0, 'RECUSAR'),
+        { message: 'Aluguel inválido.' },
+    );
+    assert.deepEqual(chamadas, ['APROVAR', 'RECUSAR', 'CANCELAR', 'CONCLUIR'].map((acao) => ({
+        aluguelId: 7,
+        acao,
+    })));
+});
+
+test('listarAcoesAluguel respeita estado, participante e período vigente', () => {
+    const aluguel = {
+        id: 1,
+        data_inicio: '2026-01-12',
+        data_fim: '2026-01-14',
+        locatario_id: 7,
+        locador_id: 8,
+        status: 'SOLICITADO',
+    };
+    const hoje = new Date(2026, 0, 10);
+
+    assert.deepEqual(listarAcoesAluguel(aluguel, 8, hoje), ['APROVAR', 'RECUSAR']);
+    assert.deepEqual(listarAcoesAluguel(aluguel, 7, hoje), ['CANCELAR']);
+    assert.deepEqual(listarAcoesAluguel(aluguel, 9, hoje), []);
+    assert.deepEqual(listarAcoesAluguel({ ...aluguel, status: 'APROVADO' }, 7, hoje), ['CANCELAR']);
+    assert.deepEqual(listarAcoesAluguel({
+        ...aluguel,
+        data_inicio: '2026-01-09',
+        data_fim: '2026-01-10',
+        status: 'APROVADO',
+    }, 8, hoje), ['CONCLUIR']);
+    assert.deepEqual(listarAcoesAluguel({ ...aluguel, status: 'CONCLUIDO' }, 7, hoje), []);
+});
+
+test('avaliarAluguel valida e normaliza antes de chamar o repositorio', async () => {
+    const chamadas = [];
+    const repository = {
+        async transicionar() {
+            throw new Error('não usado neste teste');
+        },
+        async listarAvaliacoes(aluguelId) {
+            return [{ aluguel_id: aluguelId, nota: 5 }];
+        },
+        async avaliar(aluguelId, payload) {
+            chamadas.push({ aluguelId, payload });
+            return { id: 3, aluguel_id: aluguelId, ...payload };
+        },
+    };
+
+    await assert.rejects(
+        avaliarAluguel(repository, 7, 8, 0, ''),
+        { message: 'A nota deve estar entre 1 e 5.' },
+    );
+    await assert.rejects(
+        avaliarAluguel(repository, 7, 8, 5, 'x'.repeat(501)),
+        { message: 'O comentário deve ter no máximo 500 caracteres.' },
+    );
+    const criada = await avaliarAluguel(repository, 7, 8, 4, '  Boa experiência.  ');
+
+    assert.equal(criada.nota, 4);
+    assert.deepEqual(chamadas, [{
+        aluguelId: 7,
+        payload: { nota: 4, comentario: 'Boa experiência.' },
+    }]);
+    assert.deepEqual(await listarAvaliacoesAluguel(repository, 7), [
+        { aluguel_id: 7, nota: 5 },
+    ]);
 });
 
 test('filtrarAlugueisPorData separa solicitacoes futuras e anteriores', () => {

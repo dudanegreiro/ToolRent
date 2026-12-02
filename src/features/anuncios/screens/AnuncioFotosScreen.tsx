@@ -1,4 +1,8 @@
 import { goBackOrHome } from '@/shared/navigation';
+import {
+    isFotoMimeType,
+    MAX_TAMANHO_FOTO_BYTES,
+} from '@/features/ferramentas/domain/fotoBlob';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Href, useLocalSearchParams, useRouter } from 'expo-router';
@@ -57,6 +61,17 @@ export default function AnuncioFotos() {
             const asset = result.assets[0];
             if (asset.type !== 'image' || asset.fileSize === 0) {
                 Alert.alert('Imagem inválida', 'Selecione um arquivo de imagem válido.');
+                return;
+            }
+            if (asset.fileSize !== undefined && asset.fileSize > MAX_TAMANHO_FOTO_BYTES) {
+                Alert.alert('Foto muito grande', 'Cada foto deve ter no máximo 5 MB.');
+                return;
+            }
+            if (
+                asset.mimeType
+                && !isFotoMimeType(asset.mimeType)
+            ) {
+                Alert.alert('Formato inválido', 'Use uma imagem JPEG, PNG, WebP ou GIF.');
                 return;
             }
 

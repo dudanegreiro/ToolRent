@@ -4,7 +4,7 @@ import {
   type ProfileField,
 } from '@/features/auth/domain/profileValidation';
 import { atualizarPerfil } from '@/features/auth/services/profileService';
-import { useSession } from '@/features/auth/useSession';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { BottomNavBar, type NavigationItem } from '@/shared/components';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Href, useRouter } from 'expo-router';
@@ -22,7 +22,7 @@ import {
 } from 'react-native';
 
 type ProfileValues = Record<ProfileField, string>;
-type ProfileErrors = Partial<Record<ProfileField, string>>;
+type ProfileErrors = Partial<Record<ProfileField | 'senha_atual', string>>;
 
 const EMPTY_PROFILE: ProfileValues = {
   nome: '',
@@ -49,6 +49,7 @@ export default function ProfileScreen() {
   const { session, logout, updateSession } = useSession();
   const usuarioId = session?.usuarioId;
   const [values, setValues] = useState<ProfileValues>(EMPTY_PROFILE);
+  const [senhaAtual, setSenhaAtual] = useState('');
   const [email, setEmail] = useState('');
   const [errors, setErrors] = useState<ProfileErrors>({});
   const [touched, setTouched] = useState<Partial<Record<ProfileField, boolean>>>({});
@@ -64,15 +65,8 @@ export default function ProfileScreen() {
       setLoadingProfile(true);
       setLoadingError(null);
 
-      const id = Number(usuarioId);
-      if (!usuarioId || !Number.isInteger(id) || id <= 0) {
-        setLoadingError('Não foi possível identificar o usuário logado.');
-        setLoadingProfile(false);
-        return;
-      }
-
       try {
-        const user = await authHttp.buscarPorId(id);
+        const user = await authHttp.buscarPerfil();
         if (active) {
           setValues({
             nome: user.nome,
@@ -129,6 +123,9 @@ export default function ProfileScreen() {
         visibleErrors[field] = message;
       }
     }
+    if (values.senha.trim() && !senhaAtual.trim()) {
+      visibleErrors.senha_atual = 'Informe sua senha atual para definir uma nova senha.';
+    }
     setTouched({ nome: true, telefone: true, senha: true });
     setErrors(visibleErrors);
 
@@ -136,18 +133,14 @@ export default function ProfileScreen() {
       return;
     }
 
-    const id = Number(usuarioId);
-    if (!usuarioId || !Number.isInteger(id) || id <= 0) {
-      Alert.alert('Perfil', 'Não foi possível identificar o usuário logado.');
-      return;
-    }
-
     setSaving(true);
     try {
-      const updatedUser = await atualizarPerfil(authHttp, id, {
+      const updatedUser = await atualizarPerfil(authHttp, {
         nome: values.nome.trim(),
         telefone: values.telefone.replace(/\D/g, ''),
-        ...(values.senha.trim() ? { senha: values.senha.trim() } : {}),
+        ...(values.senha.trim()
+          ? { senha: values.senha.trim(), senha_atual: senhaAtual }
+          : {}),
       });
 
       await updateSession({
@@ -161,6 +154,7 @@ export default function ProfileScreen() {
         telefone: formatPhone(updatedUser.telefone),
         senha: '',
       });
+      setSenhaAtual('');
       setEmail(updatedUser.email);
       setErrors({});
       setTouched({});
@@ -208,7 +202,7 @@ export default function ProfileScreen() {
     } as Href);
   };
 
-  const renderError = (field: ProfileField) => errors[field] ? (
+  const renderError = (field: ProfileField | 'senha_atual') => errors[field] ? (
     <Text style={styles.fieldError} accessibilityLiveRegion="polite">
       {errors[field]}
     </Text>
@@ -297,6 +291,20 @@ export default function ProfileScreen() {
             accessibilityState={{ disabled: saving }}
           />
           {renderError('telefone')}
+
+          <Text style={styles.label}>Senha atual (necessária para alterar a senha)</Text>
+          <TextInput
+            value={senhaAtual}
+            onChangeText={setSenhaAtual}
+            placeholder="Sua senha atual"
+            secureTextEntry
+            autoCapitalize="none"
+            style={[styles.input, errors.senha_atual && styles.inputError]}
+            editable={!saving}
+            accessibilityLabel="Senha atual"
+            accessibilityState={{ disabled: saving }}
+          />
+          {renderError('senha_atual')}
 
           <Text style={styles.label}>Nova senha (opcional)</Text>
           <TextInput

@@ -18,14 +18,14 @@ export const authHttp: AuthRepository = {
         });
     },
 
-    buscarPorId(id) {
-        return request<Usuario>(`/usuarios/${id}`, {
+    buscarPerfil() {
+        return request<Usuario>('/usuarios/me', {
             method: 'GET',
         });
     },
 
-    atualizar(id, dados) {
-        return request<Usuario>(`/usuarios/${id}`, {
+    atualizarPerfil(dados) {
+        return request<Usuario>('/usuarios/me', {
             method: 'PATCH',
             body: JSON.stringify(dados),
         });

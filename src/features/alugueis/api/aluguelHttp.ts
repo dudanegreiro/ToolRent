@@ -4,6 +4,9 @@ import type {
     AluguelListRepository,
     AluguelRepository,
     AluguelResumo,
+    AluguelTransicaoResultado,
+    AluguelWorkflowRepository,
+    AvaliacaoAluguel,
     AvaliacaoAluguelRepository,
 } from '../services/aluguelService';
 import { request } from '@/shared/http';
@@ -11,6 +14,7 @@ import { request } from '@/shared/http';
 export const aluguelHttp: AluguelRepository
     & AluguelListRepository
     & AluguelConclusaoRepository
+    & AluguelWorkflowRepository
     & AvaliacaoAluguelRepository = {
     solicitar(payload) {
         return request<AluguelCriado>('/alugueis', {
@@ -23,19 +27,27 @@ export const aluguelHttp: AluguelRepository
             method: 'GET',
         });
     },
-    async concluir(aluguelId) {
-        await request<{ concluido: boolean }>(`/alugueis/${aluguelId}/concluir`, {
+    transicionar(aluguelId, acao) {
+        return request<AluguelTransicaoResultado>(`/alugueis/${aluguelId}/transicao`, {
             method: 'POST',
-            body: JSON.stringify({}),
+            body: JSON.stringify({ acao }),
         });
     },
-    async avaliar(aluguelId, payload) {
-        await request<{ id: number; nota: number; comentario: string }>(
-            `/alugueis/${aluguelId}/avaliacao`,
-            {
-                method: 'POST',
-                body: JSON.stringify(payload),
-            },
-        );
+    listarAvaliacoes(aluguelId) {
+        return request<AvaliacaoAluguel[]>(`/alugueis/${aluguelId}/avaliacoes`, {
+            method: 'GET',
+        });
+    },
+    avaliar(aluguelId, payload) {
+        return request<AvaliacaoAluguel>(`/alugueis/${aluguelId}/avaliacoes`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        });
+    },
+    async concluir(aluguelId) {
+        await request<AluguelTransicaoResultado>(`/alugueis/${aluguelId}/transicao`, {
+            method: 'POST',
+            body: JSON.stringify({ acao: 'CONCLUIR' }),
+        });
     },
 };

@@ -9,6 +9,8 @@ export type FerramentaRepository = {
         disponibilidade?: boolean;
         preco_min?: number;
         preco_max?: number;
+        cidade?: string;
+        bairro?: string;
         ordenar?: 'padrao' | 'menor' | 'maior';
         excluir_usuario_id?: number | string;
     }): Promise<Ferramenta[]>;

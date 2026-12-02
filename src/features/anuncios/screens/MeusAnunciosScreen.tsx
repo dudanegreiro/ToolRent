@@ -1,7 +1,7 @@
 import { listarMeusAnuncios } from '@/features/anuncios/services/anuncioService';
 import { ferramentaHttp } from '@/features/ferramentas/api/ferramentaHttp';
 import type { Ferramenta } from '@/features/ferramentas/types';
-import { useSession } from '@/features/auth/useSession';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { goBackOrHome } from '@/shared/navigation';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Href, useRouter } from 'expo-router';

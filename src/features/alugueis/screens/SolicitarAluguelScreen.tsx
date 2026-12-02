@@ -11,7 +11,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { useSession } from '@/features/auth/useSession';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { calcularValorAluguel, validarPeriodoAluguel } from '@/features/alugueis/domain/reserva';
 import { solicitarAluguel } from '@/features/alugueis/services/aluguelService';
 import { aluguelHttp } from '@/features/alugueis/api/aluguelHttp';

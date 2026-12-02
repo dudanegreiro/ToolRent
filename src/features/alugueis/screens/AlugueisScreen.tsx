@@ -2,8 +2,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useSession } from '@/features/auth/useSession';
-import { filtrarAlugueisPorData, listarMeusAlugueis, type AluguelResumo, type FiltroDataAluguel } from '@/features/alugueis/services/aluguelService';
+import { useSession } from '@/features/auth/hooks/useSession';
+import { filtrarAlugueisPorData, listarMeusAlugueis, type AluguelResumo, type EstadoAluguel, type FiltroDataAluguel } from '@/features/alugueis/services/aluguelService';
 import { aluguelHttp } from '@/features/alugueis/api/aluguelHttp';
 import { AluguelActions } from '@/features/alugueis/components/AluguelActions';
 import { formatarMoeda } from '@/shared/formatacao';
@@ -66,12 +66,12 @@ const dashboardTokens = {
 const tokens = dashboardTokens;
 
 type FiltroParticipacao = 'realizados' | 'recebidos';
-type StatusAluguel = 'proximo' | 'andamento' | 'aguardando_conclusao' | 'concluido';
-const statusConfig: Record<StatusAluguel, { label: string; icon: keyof typeof MaterialCommunityIcons.glyphMap; color: string; background: string }> = {
-    proximo: { label: 'Próximo', icon: 'calendar-clock-outline', color: dashboardTokens.colors.actionTextStrong, background: dashboardTokens.colors.actionSurfaceAlt },
-    andamento: { label: 'Em andamento', icon: 'progress-clock', color: '#4338CA', background: dashboardTokens.colors.categoryTagSurface },
-    aguardando_conclusao: { label: 'Aguardando conclusão', icon: 'progress-clock', color: '#9A6700', background: '#FFF4D6' },
-    concluido: { label: 'Concluído', icon: 'check-circle-outline', color: dashboardTokens.colors.successText, background: dashboardTokens.colors.successSurface },
+const statusConfig: Record<EstadoAluguel, { label: string; icon: keyof typeof MaterialCommunityIcons.glyphMap; color: string; background: string }> = {
+    SOLICITADO: { label: 'Solicitado', icon: 'clock-outline', color: '#9A6700', background: '#FFF4D6' },
+    APROVADO: { label: 'Aprovado', icon: 'check-circle-outline', color: dashboardTokens.colors.actionTextStrong, background: dashboardTokens.colors.actionSurfaceAlt },
+    RECUSADO: { label: 'Recusado', icon: 'close-circle-outline', color: dashboardTokens.colors.alert, background: dashboardTokens.colors.alertSurface },
+    CONCLUIDO: { label: 'Concluído', icon: 'check-circle-outline', color: dashboardTokens.colors.successText, background: dashboardTokens.colors.successSurface },
+    CANCELADO: { label: 'Cancelado', icon: 'cancel', color: dashboardTokens.colors.supportingText, background: dashboardTokens.colors.subtleSurface },
 };
 
 function formatarData(valor: string) {
@@ -79,15 +79,8 @@ function formatarData(valor: string) {
     return new Date(ano, mes - 1, dia).toLocaleDateString('pt-BR');
 }
 
-function obterStatus(aluguel: AluguelResumo): StatusAluguel {
-    const hoje = new Date();
-    const inicio = new Date(`${aluguel.data_inicio}T00:00:00`);
-    const fim = new Date(`${aluguel.data_fim}T23:59:59`);
-    const agora = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
-    if (aluguel.concluido) return 'concluido';
-    if (fim < agora) return 'aguardando_conclusao';
-    if (inicio > agora) return 'proximo';
-    return 'andamento';
+function obterStatus(aluguel: AluguelResumo): EstadoAluguel {
+    return aluguel.status;
 }
 
 export default function AlugueisScreen() {
@@ -155,6 +148,7 @@ export default function AlugueisScreen() {
                         <AluguelActions
                             key={`acoes-${aluguel.id}`}
                             aluguel={aluguel}
+                            usuarioId={idUsuario}
                             onAtualizado={() => void carregarAlugueis(true)}
                         />
                     ))}

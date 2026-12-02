@@ -16,7 +16,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
 }));
 
-jest.mock('@/features/auth/useSession', () => ({
+jest.mock('@/features/auth/hooks/useSession', () => ({
   useSession: () => ({ session: { usuarioId: '8' } }),
 }));
 
