@@ -59,6 +59,7 @@ class Aluguel(models.Model):
         max_digits=10,
         decimal_places=2
     )
+    concluido = models.BooleanField(default=False)
 
     ferramenta = models.ForeignKey(
         Ferramenta,

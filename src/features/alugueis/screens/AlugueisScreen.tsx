@@ -5,6 +5,7 @@ import { ActivityIndicator, RefreshControl, SafeAreaView, ScrollView, StyleSheet
 import { useSession } from '@/features/auth/useSession';
 import { filtrarAlugueisPorData, listarMeusAlugueis, type AluguelResumo, type FiltroDataAluguel } from '@/features/alugueis/services/aluguelService';
 import { aluguelHttp } from '@/features/alugueis/api/aluguelHttp';
+import { AluguelActions } from '@/features/alugueis/components/AluguelActions';
 import { formatarMoeda } from '@/shared/formatacao';
 import { goBackOrHome } from '@/shared/navigation';
 import { theme } from '@/theme';
@@ -65,10 +66,11 @@ const dashboardTokens = {
 const tokens = dashboardTokens;
 
 type FiltroParticipacao = 'realizados' | 'recebidos';
-type StatusAluguel = 'proximo' | 'andamento' | 'concluido';
+type StatusAluguel = 'proximo' | 'andamento' | 'aguardando_conclusao' | 'concluido';
 const statusConfig: Record<StatusAluguel, { label: string; icon: keyof typeof MaterialCommunityIcons.glyphMap; color: string; background: string }> = {
     proximo: { label: 'Próximo', icon: 'calendar-clock-outline', color: dashboardTokens.colors.actionTextStrong, background: dashboardTokens.colors.actionSurfaceAlt },
     andamento: { label: 'Em andamento', icon: 'progress-clock', color: '#4338CA', background: dashboardTokens.colors.categoryTagSurface },
+    aguardando_conclusao: { label: 'Aguardando conclusão', icon: 'progress-clock', color: '#9A6700', background: '#FFF4D6' },
     concluido: { label: 'Concluído', icon: 'check-circle-outline', color: dashboardTokens.colors.successText, background: dashboardTokens.colors.successSurface },
 };
 
@@ -82,7 +84,8 @@ function obterStatus(aluguel: AluguelResumo): StatusAluguel {
     const inicio = new Date(`${aluguel.data_inicio}T00:00:00`);
     const fim = new Date(`${aluguel.data_fim}T23:59:59`);
     const agora = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
-    if (fim < agora) return 'concluido';
+    if (aluguel.concluido) return 'concluido';
+    if (fim < agora) return 'aguardando_conclusao';
     if (inicio > agora) return 'proximo';
     return 'andamento';
 }
@@ -148,6 +151,13 @@ export default function AlugueisScreen() {
                     <View style={styles.dateFilters}>{([['todos', 'Todas'], ['proximos', 'Próximas'], ['anteriores', 'Anteriores']] as const).map(([filtro, label]) => { const selecionado = filtroData === filtro; return <TouchableOpacity key={filtro} style={[styles.dateButton, selecionado && styles.selectedDateButton]} onPress={() => setFiltroData(filtro)} accessibilityRole="button" accessibilityState={{ selected: selecionado }}><Text style={[styles.dateText, selecionado && styles.selectedDateText]}>{label}</Text></TouchableOpacity>; })}</View>
 
                     {loading && alugueis.length === 0 ? <View style={styles.stateCard}><ActivityIndicator size="large" color={tokens.colors.action} /><Text style={styles.stateTitle}>Carregando seus aluguéis...</Text><Text style={styles.stateMessage}>Estamos buscando as solicitações mais recentes.</Text></View> : error ? <View style={styles.stateCard}><View style={[styles.stateIcon, styles.errorIcon]}><MaterialCommunityIcons name="alert-circle-outline" size={30} color={tokens.colors.alert} /></View><Text style={styles.stateTitle}>Não foi possível carregar</Text><Text style={styles.stateMessage}>{error}</Text><TouchableOpacity style={styles.retryButton} onPress={() => void carregarAlugueis()} accessibilityRole="button"><Text style={styles.retryButtonText}>Tentar novamente</Text></TouchableOpacity></View> : alugueisVisiveis.length === 0 ? <View style={styles.stateCard}><View style={styles.stateIcon}><MaterialCommunityIcons name="calendar-blank-outline" size={30} color={tokens.colors.action} /></View><Text style={styles.stateTitle}>{filtroParticipacao === 'realizados' ? 'Nenhuma solicitação realizada' : 'Nenhuma solicitação recebida'}</Text><Text style={styles.stateMessage}>{filtroData === 'todos' ? 'Seus aluguéis aparecerão aqui quando houver solicitações das quais você participa.' : 'Não há aluguéis neste período com os filtros selecionados.'}</Text></View> : <View style={styles.list}>{alugueisVisiveis.map((aluguel) => { const status = statusConfig[obterStatus(aluguel)]; return <View key={aluguel.id} style={styles.card}><View style={styles.cardTopRow}><View style={styles.toolIcon}><MaterialCommunityIcons name="wrench-outline" size={22} color={tokens.colors.action} /></View><View style={styles.cardHeading}><Text style={styles.toolName} numberOfLines={2}>{aluguel.ferramenta_nome}</Text><Text style={styles.roleText}>{filtroParticipacao === 'realizados' ? 'Você é o locatário' : 'Você é o locador'}</Text></View><View style={[styles.statusBadge, { backgroundColor: status.background }]}><MaterialCommunityIcons name={status.icon} size={14} color={status.color} /><Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text></View></View><View style={styles.divider} /><View style={styles.detailsRow}><View style={styles.detailItem}><MaterialCommunityIcons name="calendar-range-outline" size={18} color={tokens.colors.supportingText} /><View><Text style={styles.detailLabel}>Período</Text><Text style={styles.detailValue}>{formatarData(aluguel.data_inicio)} – {formatarData(aluguel.data_fim)}</Text></View></View><View style={styles.detailItem}><MaterialCommunityIcons name="cash-multiple" size={18} color={tokens.colors.supportingText} /><View><Text style={styles.detailLabel}>Valor</Text><Text style={styles.detailValue}>{formatarMoeda(aluguel.valor_total)}</Text></View></View></View><TouchableOpacity style={styles.conversationButton} onPress={() => router.push({ pathname: '/aluguel-conversa', params: { id: String(aluguel.id), ferramenta_nome: aluguel.ferramenta_nome } })} accessibilityRole="button" accessibilityLabel={`Abrir conversa do aluguel de ${aluguel.ferramenta_nome}`}><MaterialCommunityIcons name="message-outline" size={18} color={tokens.colors.onAction} /><Text style={styles.conversationButtonText}>Mensagens e propostas</Text><MaterialCommunityIcons name="arrow-right" size={18} color={tokens.colors.onAction} /></TouchableOpacity></View>; })}</View>}
+                    {!loading && !error && alugueisVisiveis.map((aluguel) => (
+                        <AluguelActions
+                            key={`acoes-${aluguel.id}`}
+                            aluguel={aluguel}
+                            onAtualizado={() => void carregarAlugueis(true)}
+                        />
+                    ))}
                 </View>
             </ScrollView>
         </SafeAreaView>

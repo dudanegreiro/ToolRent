@@ -6,6 +6,8 @@ import { test } from 'node:test';
 
 import { listarMeusAnuncios, publicarAnuncio } from '../src/features/anuncios/services/anuncioService.ts';
 import {
+    avaliarAluguel,
+    concluirAluguel,
     filtrarAlugueisPorData,
     listarMeusAlugueis,
     solicitarAluguel,
@@ -424,4 +426,71 @@ test('filtrarAlugueisPorData separa solicitacoes futuras e anteriores', () => {
         [1],
     );
     assert.deepEqual(filtrarAlugueisPorData(alugueis, 'todos', hoje), alugueis);
+});
+
+test('avaliarAluguel rejeita campos invalidos antes de chamar o repositorio', async () => {
+    const chamadas = [];
+    const repositorio = {
+        async avaliar(id, payload) {
+            chamadas.push({ id, payload });
+        },
+    };
+    const aluguel = {
+        id: 8,
+        concluido: true,
+        avaliado: false,
+    };
+
+    for (const payload of [
+        { nota: 0, comentario: '' },
+        { nota: 6, comentario: '' },
+        { nota: 2.5, comentario: '' },
+        { nota: 5, comentario: 'x'.repeat(501) },
+    ]) {
+        await assert.rejects(avaliarAluguel(repositorio, aluguel, payload));
+    }
+
+    await assert.rejects(
+        avaliarAluguel(repositorio, { ...aluguel, concluido: false }, { nota: 5, comentario: '' }),
+        { message: 'O aluguel precisa estar concluído antes da avaliação.' },
+    );
+    await assert.rejects(
+        avaliarAluguel(repositorio, { ...aluguel, avaliado: true }, { nota: 5, comentario: '' }),
+        { message: 'Este aluguel já foi avaliado.' },
+    );
+    assert.deepEqual(chamadas, []);
+});
+
+test('avaliarAluguel normaliza comentario e envia somente uma nota valida', async () => {
+    const chamadas = [];
+    const repositorio = {
+        async avaliar(id, payload) {
+            chamadas.push({ id, payload });
+        },
+    };
+
+    await avaliarAluguel(repositorio, {
+        id: 8,
+        concluido: true,
+        avaliado: false,
+    }, { nota: 4, comentario: '  Bom atendimento  ' });
+
+    assert.deepEqual(chamadas, [{ id: 8, payload: { nota: 4, comentario: 'Bom atendimento' } }]);
+});
+
+test('concluirAluguel permite confirmacao explicita e bloqueia repeticao antes da requisicao', async () => {
+    let chamadas = 0;
+    const repositorio = {
+        async concluir() {
+            chamadas += 1;
+        },
+    };
+    const aluguel = { id: 8, data_fim: '2026-01-10', concluido: false };
+
+    await concluirAluguel(repositorio, aluguel);
+    await assert.rejects(
+        concluirAluguel(repositorio, { ...aluguel, concluido: true }),
+        { message: 'Este aluguel já foi concluído.' },
+    );
+    assert.equal(chamadas, 1);
 });
