@@ -25,8 +25,9 @@ src/
 │   │   ├── domain/       # Regras puras (ex.: preço semanal)
 │   │   ├── screens/
 │   │   └── services/     # publicarAnuncio, listarMeusAnuncios
-│   └── ferramentas/      # Home, explorar, detalhes, categorias e fotos
-│       ├── api/
+│   └── ferramentas/      # Home, explorar, detalhes, categorias, fotos e favoritos
+│       ├── api/          # HTTP de anúncios, categorias e favoritos
+│       ├── components/   # Cards, arte de fallback e painel responsivo de filtros
 │       ├── domain/       # Políticas de cancelamento
 │       ├── screens/
 │       ├── services/
@@ -51,10 +52,10 @@ src/
 3. **`shared/` não importa nada de `features/`.** O `shared` é a base e as features usam ele, nunca o contrário.
 4. **Não pode ter dependência circular entre features.** Hoje as dependências são estas:
    - `anuncios` usa `ferramentas`, porque o anúncio cria uma ferramenta, e `auth`, para usar a sessão nas telas privadas.
-   - `ferramentas` usa `auth` para consultar a sessão; a edição do perfil pertence a `auth`.
+   - `ferramentas` usa `auth` para consultar a sessão e solicitar autenticação ao favoritar; a edição do perfil pertence a `auth`.
    - `auth` não usa nenhuma outra feature.
 5. **Os imports usam o alias `@/`**, que aponta para `src/`. A única exceção está explicada na tabela de decisões abaixo.
-6. **A sessão protege rotas e operações privadas.** O layout raiz exige sessão local não expirada para perfil, anúncios, aluguéis, conversa do aluguel e etapas de publicação. O login recebe um token assinado de 24 horas, enviado pelo `shared/http.ts`; a API usa a identidade do token para listar, criar, editar e excluir ferramentas próprias, e autoriza a conversa apenas aos participantes do aluguel.
+6. **A navegação pública é aberta; ações e áreas da conta exigem sessão.** A home, exploração, categorias e detalhes podem ser acessados sem autenticação. O layout raiz protege perfil, anúncios próprios, aluguéis, conversa, solicitação de aluguel e etapas de publicação. Ao interceptar uma rota protegida, preserva o destino e os parâmetros para continuar após login ou cadastro. O login recebe um token assinado de 24 horas, enviado pelo `shared/http.ts`; a API valida a identidade para dados de usuário, uploads, publicação, edição e aluguel.
 7. **Leituras HTTP mantêm uma cópia local por conta e consulta.** A cópia vale por 24 horas, é atualizada apenas após resposta bem-sucedida e é removida após escrita confirmada ou logout. Sem rede, uma cópia válida continua disponível e o aviso global mostra a última leitura e o horário em que foi salva; uma escrita sem resposta bem-sucedida nunca é apresentada como confirmada.
 
 Essas regras são conferidas automaticamente pelo arquivo `tests/arquitetura.test.mjs`. Se alguém quebrar uma regra, o `npm test` falha e mostra qual arquivo está errado.
@@ -64,6 +65,8 @@ Essas regras são conferidas automaticamente pelo arquivo `tests/arquitetura.tes
 | Decisão | Motivo | Custo |
 | --- | --- | --- |
 | Organizar por funcionalidade (`features/auth`, `features/anuncios`, `features/ferramentas`) | Tudo de uma funcionalidade fica numa pasta só, então fica mais fácil achar e dividir o trabalho na equipe | Mais pastas e caminhos de import mais longos |
+| Manter navegação de anúncios pública e proteger ações | Visitantes podem explorar o marketplace; login só é necessário para operações e áreas pessoais | Rotas privadas preservam o destino em um parâmetro de retorno validado |
+| Persistir favoritos por usuário e ferramenta | A lista sobrevive a novas sessões e cada conta enxerga somente os próprios favoritos | A API exige token e impede registros duplicados |
 | Deixar em `src/app/` só as rotas | O Expo Router transforma todo arquivo de `app/` em rota, então componentes e serviços não podem ficar lá | Cada tela tem um arquivo a mais, com uma linha |
 | Criar um "repositório" (um `type` com as funções) e uma implementação HTTP separada | Os serviços recebem o repositório como parâmetro, então os testes passam uma versão falsa e não precisam do backend rodando | Mais arquivos por feature |
 | Colocar regras puras em `domain/` | A conta do preço semanal estava repetida em duas telas. Agora existe uma função só, que é testada | Mais um lugar para procurar código |
@@ -71,13 +74,12 @@ Essas regras são conferidas automaticamente pelo arquivo `tests/arquitetura.tes
 | Imports relativos com `.ts` dentro de `domain/` e `services/` (ex.: `'../domain/preco.ts'`) | O Node não entende o alias `@/` nem import sem extensão. Imports só de tipo (`import type`) podem usar o alias, porque o Node apaga eles | É uma exceção à regra do alias. Foi preciso ligar `allowImportingTsExtensions` no `tsconfig.json` |
 | Cache remoto compartilhado na camada HTTP | Leituras e escritas de todas as funcionalidades precisam manter o mesmo comportamento offline; o cache é isolado por usuário e consulta | Cópias expiram em 24 horas e são invalidadas após gravações confirmadas |
 | Tipos e políticas de cancelamento ficam em `ferramentas`, e não em `anuncios` | A tela de detalhes da ferramenta também usa as políticas. Se ficassem em `anuncios`, as duas features iam importar uma da outra | `anuncios` depende de `ferramentas` |
-| Tirar `db.sqlite3`, `media/` e `__pycache__` do Git | São arquivos gerados. O banco é binário e dava conflito sempre que duas pessoas mexiam | Cada pessoa precisa rodar `python manage.py migrate` para criar o banco. As categorias padrão são criadas pela migration `0005` |
+| Tirar `db.sqlite3`, `media/` e `__pycache__` do Git | São arquivos gerados. O banco é binário e dava conflito sempre que duas pessoas mexiam | Cada pessoa precisa rodar `python manage.py migrate` para criar o banco. As categorias padrão são criadas pelas migrations `0005` e `0013` |
 | `SECRET_KEY` e `DEBUG` no arquivo `backend/.env`, lido com `python-dotenv` | Credencial não deve ficar no GitHub | Uma dependência a mais. Quem clonar precisa copiar o `.env.example` |
 
 ## O que foi deixado como estava e por quê
 
-- **As telas grandes não foram quebradas em partes menores.** A `HomeScreen.tsx` e a `FerramentaDetalhesScreen.tsx` têm mais de 900 linhas cada. Quebrar elas mudaria muita coisa de uma vez e aumentaria a chance de conflito com o trabalho das outras pessoas.
-- **Os filtros da aba Explorar continuam dentro da `HomeScreen`.** Eles poderiam virar uma função em `domain/`, mas isso fica para quando a tela for dividida.
+- **A tela de detalhes continua concentrada em um arquivo.** A exploração foi dividida entre `HomeScreen`, `ListingCard`, `ToolArtwork` e `ExplorationFilters` para manter o layout responsivo e os filtros isolados.
 - **Os estilos repetidos (cores, espaçamentos) continuam em cada tela.** Os tokens de tema são tarefa da Pessoa 2.
 - **As validações dos formulários existentes continuam nas telas.** A validação do perfil fica em `features/auth/domain/profileValidation.ts` e sua atualização em `features/auth/services/profileService.ts`; os testes ficam em `tests/` com nome terminado em `.test.mjs`.
 - **Os componentes com nome em inglês (`PriceForm`, `AdDetailsForm`) não foram renomeados.** Renomear só trocaria nomes, sem melhorar o código.

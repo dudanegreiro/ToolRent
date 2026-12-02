@@ -1,6 +1,9 @@
-import { BottomNavBar, NavigationItem } from '@/shared/components';
+import { BottomNavBar, type NavigationItem } from '@/shared/components';
 import { useCategorias } from '@/features/ferramentas/hooks/useCategorias';
+import { favoritoHttp } from '@/features/ferramentas/api/favoritoHttp';
 import { ferramentaHttp } from '@/features/ferramentas/api/ferramentaHttp';
+import ExplorationFilters from '@/features/ferramentas/components/ExplorationFilters';
+import ListingCard from '@/features/ferramentas/components/ListingCard';
 import {
     exploreFerramentas,
     parsePriceFilter,
@@ -9,55 +12,60 @@ import {
 } from '@/features/ferramentas/domain/exploracao';
 import type { Ferramenta } from '@/features/ferramentas/types';
 import { useSession } from '@/features/auth/useSession';
+import { isSessionExpired } from '@/shared/sessionPolicy';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Href, usePathname, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { Href, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
-    Image,
+    Pressable,
     SafeAreaView,
     ScrollView,
     StyleSheet,
     Text,
     TextInput,
-    TouchableOpacity,
+    useWindowDimensions,
     View,
 } from 'react-native';
 
 export default function Home() {
     const router = useRouter();
     const pathname = usePathname();
-    const { session, loading: sessionLoading, logout } = useSession();
+    const { favoriteId } = useLocalSearchParams<{ favoriteId?: string | string[] }>();
+    const { session, logout, requestAuthentication } = useSession();
+    const hasActiveSession = Boolean(session && !isSessionExpired(session.expiresAt));
     const usuarioId = session?.usuarioId;
     const activeItem: NavigationItem = 'Explorar';
+    const { width: viewportWidth } = useWindowDimensions();
+    const mobileFilters = viewportWidth < 700;
+    const columns = viewportWidth >= 1040 ? 3 : viewportWidth >= 700 ? 2 : 1;
+    const cardGap = 18;
+    const contentWidth = Math.min(viewportWidth, 1440) - 44;
+    const cardWidth = (contentWidth - (cardGap * (columns - 1))) / columns;
     const [menuVisible, setMenuVisible] = useState(false);
-    const [userName, setUserName] = useState('USUÁRIO');
+    const [filtersVisible, setFiltersVisible] = useState(false);
+    const [userName, setUserName] = useState('VISITANTE');
     const { categories, loading: categoriesLoading, error: categoriesError, retry: retryCategories } = useCategorias();
     const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
     const [showOnlyAvailable, setShowOnlyAvailable] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [minPrice, setMinPrice] = useState('');
     const [maxPrice, setMaxPrice] = useState('');
-    const [sortOrder, setSortOrder] = useState<'padrao' | 'menor' | 'maior'>('padrao');
+    const [sortOrder, setSortOrder] = useState<ExploreFilters['sortOrder']>('padrao');
     const [priceRangeError, setPriceRangeError] = useState<string | null>(null);
     const [loggingOut, setLoggingOut] = useState(false);
     const [exploreTools, setExploreTools] = useState<Ferramenta[]>([]);
     const [exploreLoading, setExploreLoading] = useState(false);
     const [exploreError, setExploreError] = useState<string | null>(null);
+    const [favoriteIds, setFavoriteIds] = useState<Set<number>>(new Set());
+    const [savingFavoriteIds, setSavingFavoriteIds] = useState<Set<number>>(new Set());
+    const [favoritesLoaded, setFavoritesLoaded] = useState(false);
+    const processedFavoriteIntent = useRef<string | null>(null);
 
     useEffect(() => {
-        if (sessionLoading) {
-            return;
-        }
-
-        if (!session?.usuarioId) {
-            router.replace('/login');
-            return;
-        }
-
-        setUserName((session.nome ?? 'USUÁRIO').trim() || 'USUÁRIO');
-    }, [router, session, sessionLoading]);
+        setUserName((session?.nome ?? 'VISITANTE').trim() || 'VISITANTE');
+    }, [session?.nome]);
 
     useEffect(() => {
         if (
@@ -71,10 +79,48 @@ export default function Home() {
     }, [categories, categoriesLoading, categoriesError, selectedCategoryId]);
 
     useEffect(() => {
+        let active = true;
+
+        if (!hasActiveSession) {
+            setFavoriteIds(new Set());
+            setFavoritesLoaded(false);
+            return () => {
+                active = false;
+            };
+        }
+
+        setFavoritesLoaded(false);
+        favoritoHttp.listar()
+            .then((favorites) => {
+                if (active) {
+                    setFavoriteIds(new Set(favorites.map((favorite) => favorite.ferramenta_id)));
+                }
+            })
+            .catch((error: unknown) => {
+                if (active) {
+                    Alert.alert(
+                        'Favoritos indisponíveis',
+                        error instanceof Error ? error.message : 'Não foi possível carregar seus favoritos.',
+                    );
+                }
+            })
+            .finally(() => {
+                if (active) {
+                    setFavoritesLoaded(true);
+                }
+            });
+
+        return () => {
+            active = false;
+        };
+    }, [hasActiveSession, session?.token]);
+
+    useEffect(() => {
         if (activeItem !== 'Explorar') {
             return;
         }
 
+        let active = true;
         const loadExploreTools = async () => {
             setExploreLoading(true);
             setExploreError(null);
@@ -101,12 +147,18 @@ export default function Home() {
                 });
                 const filteredTools = exploreFerramentas(allTools, usuarioId ?? null, filters);
 
-                setPriceRangeError(null);
-                setExploreTools(filteredTools);
+                if (active) {
+                    setPriceRangeError(null);
+                    setExploreTools(filteredTools);
+                }
             } catch (error) {
                 const message = error instanceof Error
                     ? error.message
                     : 'Não foi possível carregar os anúncios.';
+
+                if (!active) {
+                    return;
+                }
 
                 if (
                     message.includes('faixa')
@@ -120,15 +172,77 @@ export default function Home() {
                     setExploreError(message);
                 }
             } finally {
-                setExploreLoading(false);
+                if (active) {
+                    setExploreLoading(false);
+                }
             }
         };
 
         void loadExploreTools();
-    }, [activeItem, usuarioId, selectedCategoryId, showOnlyAvailable, searchTerm, minPrice, maxPrice, sortOrder]);
+        return () => {
+            active = false;
+        };
+    }, [usuarioId, selectedCategoryId, showOnlyAvailable, searchTerm, minPrice, maxPrice, sortOrder]);
+
+    const requestedFavoriteId = Array.isArray(favoriteId) ? favoriteId[0] : favoriteId;
+    useEffect(() => {
+        if (
+            !requestedFavoriteId
+            || !hasActiveSession
+            || !favoritesLoaded
+            || processedFavoriteIntent.current === requestedFavoriteId
+        ) {
+            return;
+        }
+
+        const toolId = Number(requestedFavoriteId);
+        processedFavoriteIntent.current = requestedFavoriteId;
+        if (!Number.isSafeInteger(toolId) || toolId <= 0) {
+            router.replace('/home');
+            return;
+        }
+
+        let active = true;
+        setSavingFavoriteIds((current) => new Set(current).add(toolId));
+        const saveRequestedFavorite = async () => {
+            try {
+                if (!favoriteIds.has(toolId)) {
+                    await favoritoHttp.adicionar(toolId);
+                }
+                if (active) {
+                    setFavoriteIds((current) => new Set(current).add(toolId));
+                }
+            } catch (error) {
+                if (active) {
+                    Alert.alert(
+                        'Não foi possível salvar',
+                        error instanceof Error ? error.message : 'Tente novamente em instantes.',
+                    );
+                }
+            } finally {
+                if (active) {
+                    setSavingFavoriteIds((current) => {
+                        const next = new Set(current);
+                        next.delete(toolId);
+                        return next;
+                    });
+                    router.replace('/home');
+                }
+            }
+        };
+
+        void saveRequestedFavorite();
+        return () => {
+            active = false;
+        };
+    }, [favoriteIds, favoritesLoaded, hasActiveSession, requestedFavoriteId, router]);
 
     const handleNavigation = (item: NavigationItem) => {
         if (item === 'Anunciar') {
+            if (!hasActiveSession) {
+                requestAuthentication(pathname);
+                return;
+            }
             router.push({
                 pathname: '/anuncio',
                 params: { usuarioId },
@@ -137,6 +251,10 @@ export default function Home() {
         }
 
         if (item === 'Meus anúncios') {
+            if (!hasActiveSession) {
+                requestAuthentication(pathname);
+                return;
+            }
             router.push({
                 pathname: '/meus-anuncios',
                 params: { usuarioId },
@@ -145,14 +263,11 @@ export default function Home() {
         }
 
         if (item === 'Aluguéis') {
-            router.push('/alugueis' as Href);
-            return;
-        }
-
-        if (item === 'Perfil') {
-            if (pathname !== '/perfil') {
-                router.push('/perfil' as Href);
+            if (!hasActiveSession) {
+                requestAuthentication(pathname);
+                return;
             }
+            router.push('/alugueis' as Href);
             return;
         }
 
@@ -161,15 +276,18 @@ export default function Home() {
         }
     };
 
-    const handleOpenSettings = () => {
+    const handleOpenProfile = () => {
         setMenuVisible(false);
-        Alert.alert('Configurações', 'Ajustes do perfil e preferências serão implementados em breve.');
+        if (!hasActiveSession) {
+            requestAuthentication('/perfil');
+            return;
+        }
+        router.push('/perfil' as Href);
     };
 
     const clearFilters = () => {
         setSelectedCategoryId(null);
         setShowOnlyAvailable(false);
-        setSearchTerm('');
         setMinPrice('');
         setMaxPrice('');
         setSortOrder('padrao');
@@ -185,7 +303,7 @@ export default function Home() {
             if (typeof router.dismissAll === 'function') {
                 router.dismissAll();
             }
-            router.replace('/login');
+            router.replace('/home');
         } catch (error) {
             Alert.alert(
                 'Erro ao sair',
@@ -196,19 +314,7 @@ export default function Home() {
         }
     };
 
-    const getSafeImageUrl = (url?: string) => {
-        if (!url || url.startsWith('blob:') || !url.startsWith('http')) {
-            return null;
-        }
-
-        return url;
-    };
-
     const openToolDetails = (tool: Ferramenta) => {
-        const validFotos = (tool.fotos ?? [])
-            .map((foto) => getSafeImageUrl(foto.url))
-            .filter((url): url is string => Boolean(url));
-
         router.push({
             pathname: '/ferramenta-detalhes',
             params: {
@@ -228,312 +334,307 @@ export default function Home() {
                 disponibilidade: String(tool.disponibilidade),
                 status_aprovacao: tool.status_aprovacao,
                 categoria_id: String(tool.categoria_id),
+                categoria_nome: categories.find((category) => category.id === tool.categoria_id)?.nome ?? '',
                 usuario_id: String(tool.usuario_id),
-                fotos: JSON.stringify(validFotos),
+                bairro: tool.bairro ?? '',
+                cidade: tool.cidade ?? '',
             },
         } as Href);
     };
+
+    const toggleFavorite = async (tool: Ferramenta) => {
+        if (!hasActiveSession) {
+            requestAuthentication(`${pathname}?favoriteId=${tool.id}`, false, 'favorite');
+            return;
+        }
+        if (savingFavoriteIds.has(tool.id)) {
+            return;
+        }
+
+        const wasFavorite = favoriteIds.has(tool.id);
+        setSavingFavoriteIds((current) => new Set(current).add(tool.id));
+        try {
+            if (wasFavorite) {
+                await favoritoHttp.remover(tool.id);
+                setFavoriteIds((current) => {
+                    const next = new Set(current);
+                    next.delete(tool.id);
+                    return next;
+                });
+            } else {
+                await favoritoHttp.adicionar(tool.id);
+                setFavoriteIds((current) => new Set(current).add(tool.id));
+            }
+        } catch (error) {
+            Alert.alert(
+                'Não foi possível atualizar favoritos',
+                error instanceof Error ? error.message : 'Tente novamente em instantes.',
+            );
+        } finally {
+            setSavingFavoriteIds((current) => {
+                const next = new Set(current);
+                next.delete(tool.id);
+                return next;
+            });
+        }
+    };
+
+    const activeFilterCount = [
+        selectedCategoryId !== null,
+        minPrice.trim() !== '',
+        maxPrice.trim() !== '',
+        showOnlyAvailable,
+        sortOrder !== 'padrao',
+    ].filter(Boolean).length;
 
     return (
         <SafeAreaView style={styles.container}>
             <View style={styles.content}>
                 <View style={styles.header}>
-                    <View>
+                    <View style={styles.headerText}>
                         <Text style={styles.greeting}>OLÁ, {userName.toUpperCase()}</Text>
-                        <Text style={styles.title}>O que você precisa hoje?</Text>
+                        <Text style={styles.title}>Encontre a ferramenta certa</Text>
+                        <Text style={styles.subtitle}>Alugue o que precisa, pelo tempo que precisa.</Text>
                     </View>
 
                     <View style={styles.headerActions}>
-                        <TouchableOpacity
-                            style={styles.logo}
+                        <Pressable
+                            style={styles.accountButton}
                             onPress={() => setMenuVisible((value) => !value)}
-                            activeOpacity={0.8}
-                            accessibilityLabel="Abrir configurações"
+                            accessibilityRole="button"
+                            accessibilityLabel="Abrir menu da conta"
                         >
-                            <MaterialCommunityIcons name="wrench-outline" size={20} color="#FFFFFF" />
-                        </TouchableOpacity>
+                            <MaterialCommunityIcons name="account-circle-outline" size={25} color="#1F3D4A" />
+                        </Pressable>
 
                         {menuVisible && (
                             <View style={styles.menuCard}>
-                                <TouchableOpacity
-                                    style={styles.menuItem}
-                                    onPress={handleOpenSettings}
-                                    activeOpacity={0.8}
-                                >
-                                    <MaterialCommunityIcons name="cog-outline" size={18} color="#1F3D4A" />
-                                    <Text style={styles.menuItemText}>Configurações</Text>
-                                </TouchableOpacity>
-
-                                <TouchableOpacity
-                                    style={[styles.menuItem, styles.menuItemDanger, loggingOut && styles.menuItemDisabled]}
-                                    onPress={handleLogout}
-                                    activeOpacity={0.8}
-                                    disabled={loggingOut}
-                                >
-                                    {loggingOut ? (
-                                        <ActivityIndicator size="small" color="#B42318" />
-                                    ) : (
-                                        <MaterialCommunityIcons name="logout" size={18} color="#B42318" />
-                                    )}
-                                    <Text style={[styles.menuItemText, styles.menuItemTextDanger]}>
-                                        {loggingOut ? 'Saindo...' : 'Sair'}
-                                    </Text>
-                                </TouchableOpacity>
+                                {hasActiveSession ? (
+                                    <>
+                                        <Pressable style={styles.menuItem} onPress={handleOpenProfile}>
+                                            <MaterialCommunityIcons name="account-outline" size={18} color="#1F3D4A" />
+                                            <Text style={styles.menuItemText}>Meu perfil</Text>
+                                        </Pressable>
+                                        <Pressable
+                                            style={[styles.menuItem, styles.menuItemDanger]}
+                                            onPress={handleLogout}
+                                            disabled={loggingOut}
+                                        >
+                                            {loggingOut ? (
+                                                <ActivityIndicator size="small" color="#B42318" />
+                                            ) : (
+                                                <MaterialCommunityIcons name="logout" size={18} color="#B42318" />
+                                            )}
+                                            <Text style={[styles.menuItemText, styles.menuItemTextDanger]}>
+                                                {loggingOut ? 'Saindo...' : 'Sair'}
+                                            </Text>
+                                        </Pressable>
+                                    </>
+                                ) : (
+                                    <>
+                                        <Pressable
+                                            style={styles.menuItem}
+                                            onPress={() => {
+                                                setMenuVisible(false);
+                                                router.push('/login');
+                                            }}
+                                        >
+                                            <MaterialCommunityIcons name="login" size={18} color="#1F3D4A" />
+                                            <Text style={styles.menuItemText}>Entrar</Text>
+                                        </Pressable>
+                                        <Pressable
+                                            style={styles.menuItem}
+                                            onPress={() => {
+                                                setMenuVisible(false);
+                                                router.push('/cadastro');
+                                            }}
+                                        >
+                                            <MaterialCommunityIcons name="account-plus-outline" size={18} color="#1F3D4A" />
+                                            <Text style={styles.menuItemText}>Criar conta</Text>
+                                        </Pressable>
+                                    </>
+                                )}
                             </View>
                         )}
                     </View>
                 </View>
 
-                    <ScrollView
-                        showsVerticalScrollIndicator={false}
-                        contentContainerStyle={styles.exploreScrollContent}
-                    >
-                        <View style={styles.filterBox}>
-                            <View style={styles.searchPlaceholder}>
-                                <MaterialCommunityIcons name="magnify" size={22} color="#6B7280" />
-                                <TextInput
-                                    value={searchTerm}
-                                    onChangeText={setSearchTerm}
-                                    placeholder="Buscar ferramentas"
-                                    placeholderTextColor="#8A8A8A"
-                                    style={styles.searchInput}
-                                    autoCapitalize="none"
-                                    autoCorrect={false}
-                                />
-                            </View>
-
-                            <ScrollView
-                                horizontal
-                                showsHorizontalScrollIndicator={false}
-                                contentContainerStyle={styles.filterRow}
-                            >
-                                <TouchableOpacity
-                                    style={[styles.filterChip, selectedCategoryId === null && styles.filterChipActive]}
-                                    onPress={() => setSelectedCategoryId(null)}
-                                >
-                                    <Text style={[styles.filterChipText, selectedCategoryId === null && styles.filterChipTextActive]}>Todas</Text>
-                                </TouchableOpacity>
-
-                                {categoriesLoading ? (
-                                    <View style={styles.categoryFeedback}>
-                                        <ActivityIndicator size="small" color="#E85D04" />
-                                        <Text style={styles.categoryFeedbackText}>Carregando categorias...</Text>
-                                    </View>
-                                ) : categoriesError ? (
-                                    <TouchableOpacity
-                                        style={styles.categoryRetry}
-                                        onPress={retryCategories}
-                                        activeOpacity={0.8}
-                                    >
-                                        <MaterialCommunityIcons name="refresh" size={16} color="#E85D04" />
-                                        <Text style={styles.categoryRetryText}>Tentar novamente</Text>
-                                    </TouchableOpacity>
-                                ) : categories.length === 0 ? (
-                                    <View style={styles.categoryFeedback}>
-                                        <MaterialCommunityIcons name="shape-outline" size={18} color="#6B7280" />
-                                        <Text style={styles.categoryFeedbackText}>Nenhuma categoria disponível</Text>
-                                    </View>
-                                ) : null}
-
-                                {categories.map((category) => (
-                                    <TouchableOpacity
-                                        key={category.id}
-                                        style={[styles.filterChip, selectedCategoryId === category.id && styles.filterChipActive]}
-                                        onPress={() => setSelectedCategoryId(category.id)}
-                                    >
-                                        <Text style={[styles.filterChipText, selectedCategoryId === category.id && styles.filterChipTextActive]}>{category.nome}</Text>
-                                    </TouchableOpacity>
-                                ))}
-                            </ScrollView>
-
-                            <View style={styles.priceFiltersRow}>
-                                <View style={styles.priceInputWrap}>
-                                    <Text style={styles.fieldLabel}>Min.</Text>
-                                    <TextInput
-                                        value={minPrice}
-                                        onChangeText={setMinPrice}
-                                        placeholder="0"
-                                        keyboardType="numeric"
-                                        style={styles.priceInput}
-                                    />
-                                </View>
-
-                                <View style={styles.priceInputWrap}>
-                                    <Text style={styles.fieldLabel}>Máx.</Text>
-                                    <TextInput
-                                        value={maxPrice}
-                                        onChangeText={setMaxPrice}
-                                        placeholder="500"
-                                        keyboardType="numeric"
-                                        style={styles.priceInput}
-                                    />
-                                </View>
-                            </View>
-
-                            <View style={styles.optionsRow}>
-                                <TouchableOpacity
-                                    style={[styles.toggleButton, showOnlyAvailable && styles.toggleButtonActive]}
-                                    onPress={() => setShowOnlyAvailable((value) => !value)}
-                                >
-                                    <MaterialCommunityIcons
-                                        name={showOnlyAvailable ? 'checkbox-marked' : 'checkbox-blank-outline'}
-                                        size={18}
-                                        color={showOnlyAvailable ? '#FFFFFF' : '#E85D04'}
-                                    />
-                                    <Text style={[styles.toggleButtonText, showOnlyAvailable && styles.toggleButtonTextActive]}>
-                                        Apenas disponíveis
-                                    </Text>
-                                </TouchableOpacity>
-
-                                <TouchableOpacity
-                                    style={styles.clearButton}
-                                    onPress={clearFilters}
-                                >
-                                    <Text style={styles.clearButtonText}>Limpar filtros</Text>
-                                </TouchableOpacity>
-                            </View>
-
-                            <View style={styles.sortRow}>
-                                {[
-                                    { key: 'padrao', label: 'Padrão' },
-                                    { key: 'menor', label: 'Menor preço' },
-                                    { key: 'maior', label: 'Maior preço' },
-                                ].map((option) => (
-                                    <TouchableOpacity
-                                        key={option.key}
-                                        style={[styles.sortChip, sortOrder === option.key && styles.sortChipActive]}
-                                        onPress={() => setSortOrder(option.key as 'padrao' | 'menor' | 'maior')}
-                                    >
-                                        <Text style={[styles.sortChipText, sortOrder === option.key && styles.sortChipTextActive]}>{option.label}</Text>
-                                    </TouchableOpacity>
-                                ))}
-                            </View>
+                <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={styles.exploreScrollContent}
+                    keyboardShouldPersistTaps="handled"
+                >
+                    <View style={[styles.searchFilterRow, mobileFilters && styles.searchFilterRowMobile]}>
+                        <View style={styles.searchBar}>
+                            <MaterialCommunityIcons name="magnify" size={22} color="#7C898E" />
+                            <TextInput
+                                value={searchTerm}
+                                onChangeText={setSearchTerm}
+                                placeholder="Buscar ferramentas, marcas ou modelos"
+                                placeholderTextColor="#8A969B"
+                                style={styles.searchInput}
+                                autoCapitalize="none"
+                                autoCorrect={false}
+                                clearButtonMode="while-editing"
+                                accessibilityLabel="Buscar ferramentas"
+                            />
                         </View>
 
-                        {priceRangeError ? (
-                            <View style={styles.inlineWarning}>
-                                <MaterialCommunityIcons name="alert-circle-outline" size={18} color="#B42318" />
-                                <Text style={styles.inlineWarningText}>{priceRangeError}</Text>
-                            </View>
-                        ) : null}
+                        <ExplorationFilters
+                            categories={categories}
+                            categoriesLoading={categoriesLoading}
+                            categoriesError={categoriesError}
+                            retryCategories={retryCategories}
+                            selectedCategoryId={selectedCategoryId}
+                            onSelectCategory={setSelectedCategoryId}
+                            minPrice={minPrice}
+                            maxPrice={maxPrice}
+                            onMinPriceChange={setMinPrice}
+                            onMaxPriceChange={setMaxPrice}
+                            onlyAvailable={showOnlyAvailable}
+                            onToggleAvailability={() => setShowOnlyAvailable((value) => !value)}
+                            sortOrder={sortOrder}
+                            onSortOrderChange={setSortOrder}
+                            activeFilterCount={activeFilterCount}
+                            visible={filtersVisible}
+                            mobile={mobileFilters}
+                            onToggle={() => setFiltersVisible((value) => !value)}
+                            onClose={() => setFiltersVisible(false)}
+                            onClear={clearFilters}
+                        />
+                    </View>
 
-                        {exploreLoading ? (
-                            <View style={styles.centeredBox}>
-                                <ActivityIndicator size="large" color="#E85D04" />
-                                <Text style={styles.centeredText}>Carregando anúncios...</Text>
-                            </View>
-                        ) : exploreError ? (
-                            <View style={styles.centeredBox}>
-                                <MaterialCommunityIcons name="alert-circle-outline" size={38} color="#E85D04" />
-                                <Text style={styles.emptyTitle}>Não foi possível carregar</Text>
-                                <Text style={styles.emptySubtitle}>{exploreError}</Text>
-                            </View>
-                        ) : exploreTools.length === 0 ? (
-                            <View style={styles.emptyState}>
-                                <MaterialCommunityIcons name="tools" size={54} color="#E85D04" />
-                                <Text style={styles.emptyTitle}>
-                                    {searchTerm || selectedCategoryId !== null || showOnlyAvailable || minPrice || maxPrice
-                                        ? 'Nenhum anúncio encontrado com os filtros atuais.'
-                                        : 'Ainda não há anúncios de outros usuários'}
-                                </Text>
-                                <Text style={styles.emptySubtitle}>
-                                    {searchTerm || selectedCategoryId !== null || showOnlyAvailable || minPrice || maxPrice
-                                        ? 'Tente limpar filtros ou ajustar a faixa de preço.'
-                                        : 'Quando alguém publicar uma ferramenta, ela aparecerá aqui.'}
-                                </Text>
-                            </View>
-                        ) : (
-                            <View style={styles.exploreList}>
-                                <Text style={styles.resultsSummary}>{exploreTools.length} anúncio{exploreTools.length === 1 ? '' : 's'} encontrado{exploreTools.length === 1 ? '' : 's'}</Text>
-                                {exploreTools.map((tool) => {
-                                    const cover = (tool.fotos ?? [])
-                                        .map((foto) => getSafeImageUrl(foto.url))
-                                        .find((url): url is string => Boolean(url));
-                                    const categoryName = categories.find((category) => category.id === tool.categoria_id)?.nome ?? 'Categoria';
+                    {priceRangeError ? (
+                        <View style={styles.inlineWarning}>
+                            <MaterialCommunityIcons name="alert-circle-outline" size={18} color="#B42318" />
+                            <Text style={styles.inlineWarningText}>{priceRangeError}</Text>
+                        </View>
+                    ) : null}
 
-                                    return (
-                                        <TouchableOpacity
-                                            key={tool.id}
-                                            style={styles.toolCard}
-                                            activeOpacity={0.9}
-                                            onPress={() => openToolDetails(tool)}
-                                        >
-                                            {cover ? (
-                                                <Image source={{ uri: cover }} style={styles.toolImage} resizeMode="cover" />
-                                            ) : (
-                                                <View style={[styles.toolImage, styles.placeholderImage]}>
-                                                    <MaterialCommunityIcons name="wrench-outline" size={30} color="#E85D04" />
-                                                </View>
-                                            )}
-
-                                            <View style={styles.toolBody}>
-                                                <Text style={styles.toolTitle}>{tool.nome}</Text>
-                                                <Text style={styles.toolMeta}>{tool.marca} • {tool.modelo}</Text>
-                                                <Text style={styles.toolPrice}>R$ {Number(tool.preco_diaria).toFixed(2)}/dia</Text>
-                                                <View style={styles.badgeRow}>
-                                                    <Text style={styles.badge}>{tool.disponibilidade ? 'Disponível' : 'Indisponível'}</Text>
-                                                    <Text style={styles.badgeSecondary}>{categoryName}</Text>
-                                                </View>
-                                            </View>
-                                        </TouchableOpacity>
-                                    );
-                                })}
-                            </View>
+                    <View style={styles.listingHeading}>
+                        <View>
+                            <Text style={styles.sectionTitle}>Anúncios para alugar</Text>
+                            <Text style={styles.sectionSubtitle}>Ferramentas perto de você, prontas para o próximo projeto.</Text>
+                        </View>
+                        {!exploreLoading && !exploreError && (
+                            <Text style={styles.resultsSummary}>
+                                {exploreTools.length} {exploreTools.length === 1 ? 'anúncio' : 'anúncios'}
+                            </Text>
                         )}
-                    </ScrollView>
+                    </View>
+
+                    {exploreLoading ? (
+                        <View style={styles.centeredBox}>
+                            <ActivityIndicator size="large" color="#E85D04" />
+                            <Text style={styles.centeredText}>Carregando anúncios...</Text>
+                        </View>
+                    ) : exploreError ? (
+                        <View style={styles.emptyState}>
+                            <MaterialCommunityIcons name="cloud-alert-outline" size={42} color="#D9510B" />
+                            <Text style={styles.emptyTitle}>Não foi possível carregar</Text>
+                            <Text style={styles.emptySubtitle}>{exploreError}</Text>
+                        </View>
+                    ) : exploreTools.length === 0 ? (
+                        <View style={styles.emptyState}>
+                            <MaterialCommunityIcons name="toolbox-outline" size={48} color="#C86A37" />
+                            <Text style={styles.emptyTitle}>
+                                {searchTerm || selectedCategoryId !== null || showOnlyAvailable || minPrice || maxPrice
+                                    ? 'Nenhum anúncio encontrado'
+                                    : 'Ainda não há anúncios para mostrar'}
+                            </Text>
+                            <Text style={styles.emptySubtitle}>
+                                {searchTerm || selectedCategoryId !== null || showOnlyAvailable || minPrice || maxPrice
+                                    ? 'Tente mudar a busca ou limpar os filtros.'
+                                    : 'Volte em breve para encontrar ferramentas disponíveis para alugar.'}
+                            </Text>
+                        </View>
+                    ) : (
+                        <View style={[styles.listingGrid, { columnGap: cardGap }]}>
+                            {exploreTools.map((tool) => {
+                                const categoryName = categories.find(
+                                    (category) => category.id === tool.categoria_id,
+                                )?.nome ?? 'Ferramentas';
+
+                                return (
+                                    <ListingCard
+                                        key={tool.id}
+                                        tool={tool}
+                                        categoryName={categoryName}
+                                        width={cardWidth}
+                                        isFavorite={favoriteIds.has(tool.id)}
+                                        isSavingFavorite={savingFavoriteIds.has(tool.id)}
+                                        onOpen={() => openToolDetails(tool)}
+                                        onToggleFavorite={() => void toggleFavorite(tool)}
+                                    />
+                                );
+                            })}
+                        </View>
+                    )}
+                </ScrollView>
             </View>
 
-            <BottomNavBar
-                activeItem={activeItem}
-                onItemPress={handleNavigation}
-            />
+            <BottomNavBar activeItem={activeItem} onItemPress={handleNavigation} />
         </SafeAreaView>
     );
 }
 
 const styles = StyleSheet.create({
     container: {
+        backgroundColor: '#F7F8F8',
         flex: 1,
-        backgroundColor: '#F5F7FA',
     },
     content: {
+        alignSelf: 'center',
         flex: 1,
-        paddingHorizontal: 24,
-        paddingTop: 24,
+        maxWidth: 1440,
+        paddingHorizontal: 22,
+        paddingTop: 20,
         position: 'relative',
+        width: '100%',
         zIndex: 1,
     },
     header: {
         alignItems: 'center',
         flexDirection: 'row',
+    gap: 12,
         justifyContent: 'space-between',
-        marginBottom: 28,
+        marginBottom: 20,
         position: 'relative',
         zIndex: 10,
     },
+    headerText: {
+        flex: 1,
+    },
     greeting: {
-        color: '#E85D04',
-        fontSize: 12,
-        fontWeight: '700',
+        color: '#D9510B',
+        fontSize: 11,
+        fontWeight: '800',
         letterSpacing: 1,
-        marginBottom: 6,
+        marginBottom: 5,
     },
     title: {
         color: '#1F3D4A',
-        fontSize: 24,
-        fontWeight: 'bold',
+        fontSize: 27,
+        fontWeight: '800',
+    },
+    subtitle: {
+        color: '#728087',
+        fontSize: 13,
+        marginTop: 5,
     },
     headerActions: {
         position: 'relative',
         zIndex: 30,
     },
-    logo: {
+    accountButton: {
         alignItems: 'center',
-        backgroundColor: '#E85D04',
-        borderRadius: 10,
-        height: 44,
+        backgroundColor: '#FFFFFF',
+        borderColor: '#E1E6E7',
+        borderRadius: 13,
+        borderWidth: 1,
+        height: 46,
         justifyContent: 'center',
-        width: 44,
+        width: 46,
     },
     menuCard: {
         backgroundColor: '#FFFFFF',
@@ -546,7 +647,7 @@ const styles = StyleSheet.create({
         position: 'absolute',
         right: 0,
         top: 54,
-        width: 170,
+        width: 176,
         zIndex: 50,
     },
     menuItem: {
@@ -560,9 +661,6 @@ const styles = StyleSheet.create({
         borderTopColor: '#F1F5F9',
         borderTopWidth: 1,
     },
-    menuItemDisabled: {
-        opacity: 0.7,
-    },
     menuItemText: {
         color: '#1F3D4A',
         fontSize: 14,
@@ -571,290 +669,120 @@ const styles = StyleSheet.create({
     menuItemTextDanger: {
         color: '#B42318',
     },
-    searchPlaceholder: {
+    exploreScrollContent: {
+        paddingBottom: 32,
+    },
+    searchFilterRow: {
+        alignItems: 'center',
+        flexDirection: 'row',
+        gap: 12,
+        marginBottom: 22,
+        position: 'relative',
+        zIndex: 5,
+    },
+    searchFilterRowMobile: {
+        alignItems: 'stretch',
+        flexDirection: 'column',
+    },
+    searchBar: {
         alignItems: 'center',
         backgroundColor: '#FFFFFF',
-        borderColor: '#D5DCE3',
-        borderRadius: 10,
+        borderColor: '#DDE3E5',
+        borderRadius: 13,
         borderWidth: 1,
+        flex: 1,
         flexDirection: 'row',
-        height: 52,
-        paddingHorizontal: 16,
-        zIndex: 1,
+        height: 48,
+        paddingHorizontal: 14,
     },
     searchInput: {
         color: '#1F3D4A',
         flex: 1,
-        fontSize: 15,
-        marginLeft: 10,
-    },
-    filterBox: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 16,
-        marginBottom: 14,
-        padding: 12,
-    },
-    filterRow: {
-        gap: 8,
-        marginTop: 12,
-        paddingRight: 8,
-    },
-    categoryFeedback: {
-        alignItems: 'center',
-        flexDirection: 'row',
-        gap: 6,
-        paddingHorizontal: 4,
-        paddingVertical: 8,
-    },
-    categoryFeedbackText: {
-        color: '#6B7280',
-        fontSize: 12,
-        fontWeight: '600',
-    },
-    categoryRetry: {
-        alignItems: 'center',
-        borderColor: '#E85D04',
-        borderRadius: 999,
-        borderWidth: 1,
-        flexDirection: 'row',
-        gap: 5,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-    },
-    categoryRetryText: {
-        color: '#E85D04',
-        fontSize: 12,
-        fontWeight: '700',
-    },
-    filterChip: {
-        backgroundColor: '#F3F4F6',
-        borderRadius: 999,
-        marginRight: 8,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-    },
-    filterChipActive: {
-        backgroundColor: '#E85D04',
-    },
-    filterChipText: {
-        color: '#374151',
-        fontSize: 12,
-        fontWeight: '700',
-    },
-    filterChipTextActive: {
-        color: '#FFFFFF',
-    },
-    priceFiltersRow: {
-        flexDirection: 'row',
-        gap: 10,
-        marginTop: 12,
-    },
-    priceInputWrap: {
-        flex: 1,
-    },
-    fieldLabel: {
-        color: '#475467',
-        fontSize: 12,
-        fontWeight: '600',
-        marginBottom: 6,
-    },
-    priceInput: {
-        backgroundColor: '#F9FAFB',
-        borderColor: '#D5DCE3',
-        borderRadius: 10,
-        borderWidth: 1,
-        color: '#1F3D4A',
         fontSize: 14,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
-    },
-    optionsRow: {
-        alignItems: 'center',
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        marginTop: 12,
-    },
-    toggleButton: {
-        alignItems: 'center',
-        backgroundColor: '#FFF4EC',
-        borderColor: '#F7C7A4',
-        borderRadius: 10,
-        borderWidth: 1,
-        flexDirection: 'row',
-        justifyContent: 'center',
-        paddingHorizontal: 12,
-        paddingVertical: 10,
-    },
-    toggleButtonActive: {
-        backgroundColor: '#E85D04',
-        borderColor: '#E85D04',
-    },
-    toggleButtonText: {
-        color: '#E85D04',
-        fontSize: 13,
-        fontWeight: '700',
-        marginLeft: 8,
-    },
-    toggleButtonTextActive: {
-        color: '#FFFFFF',
-    },
-    clearButton: {
-        paddingHorizontal: 10,
-        paddingVertical: 8,
-    },
-    clearButtonText: {
-        color: '#475467',
-        fontSize: 12,
-        fontWeight: '700',
-    },
-    sortRow: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 8,
-        marginTop: 12,
-    },
-    sortChip: {
-        backgroundColor: '#F3F4F6',
-        borderRadius: 999,
-        paddingHorizontal: 10,
-        paddingVertical: 8,
-    },
-    sortChipActive: {
-        backgroundColor: '#E85D04',
-    },
-    sortChipText: {
-        color: '#475467',
-        fontSize: 12,
-        fontWeight: '700',
-    },
-    sortChipTextActive: {
-        color: '#FFFFFF',
-    },
-    exploreSection: {
-        flex: 1,
-    },
-    exploreScrollContent: {
-        paddingBottom: 20,
-    },
-    exploreList: {
-        paddingBottom: 20,
-    },
-    toolCard: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 16,
-        marginBottom: 14,
-        overflow: 'hidden',
-        shadowColor: '#111827',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.08,
-        shadowRadius: 6,
-    },
-    toolImage: {
-        height: 150,
-        width: '100%',
-    },
-    placeholderImage: {
-        alignItems: 'center',
-        backgroundColor: '#F8E9DF',
-        justifyContent: 'center',
-    },
-    toolBody: {
-        padding: 14,
-    },
-    toolTitle: {
-        color: '#1F3D4A',
-        fontSize: 18,
-        fontWeight: '700',
-    },
-    toolMeta: {
-        color: '#6B7280',
-        fontSize: 13,
-        marginTop: 4,
-    },
-    toolPrice: {
-        color: '#E85D04',
-        fontSize: 16,
-        fontWeight: '700',
-        marginTop: 10,
-    },
-    badgeRow: {
-        alignItems: 'center',
-        flexDirection: 'row',
-        gap: 8,
-        marginTop: 12,
-    },
-    badge: {
-        backgroundColor: '#E7F7EE',
-        borderRadius: 999,
-        color: '#0F8A4C',
-        fontSize: 11,
-        fontWeight: '700',
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-    },
-    badgeSecondary: {
-        backgroundColor: '#EEF2FF',
-        borderRadius: 999,
-        color: '#4F46E5',
-        fontSize: 11,
-        fontWeight: '700',
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-    },
-    centeredBox: {
-        alignItems: 'center',
-        flex: 1,
-        justifyContent: 'center',
-        paddingBottom: 20,
-    },
-    centeredText: {
-        color: '#1F3D4A',
-        fontSize: 14,
-        fontWeight: '600',
-        marginTop: 12,
+        marginLeft: 9,
+        minWidth: 0,
     },
     inlineWarning: {
         alignItems: 'center',
-        backgroundColor: '#FDECEC',
-        borderColor: '#F1B2B2',
-        borderRadius: 12,
+        backgroundColor: '#FEF3F2',
+        borderColor: '#FECDCA',
+        borderRadius: 10,
         borderWidth: 1,
         flexDirection: 'row',
-        marginBottom: 12,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
+        gap: 8,
+        marginBottom: 16,
+        padding: 12,
     },
     inlineWarningText: {
         color: '#B42318',
+        flex: 1,
+        fontSize: 13,
+    },
+    listingHeading: {
+        alignItems: 'flex-end',
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        marginBottom: 15,
+    },
+    sectionTitle: {
+        color: '#1F3D4A',
+        fontSize: 19,
+        fontWeight: '800',
+    },
+    sectionSubtitle: {
+        color: '#7A858A',
         fontSize: 12,
-        fontWeight: '600',
-        marginLeft: 8,
+        marginTop: 4,
     },
     resultsSummary: {
-        color: '#475467',
+        color: '#758188',
         fontSize: 12,
-        fontWeight: '700',
-        marginBottom: 12,
+        fontWeight: '600',
+        marginLeft: 10,
+    },
+    listingGrid: {
+        alignItems: 'stretch',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'flex-start',
+        rowGap: 18,
+    },
+    centeredBox: {
+        alignItems: 'center',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 16,
+        justifyContent: 'center',
+        minHeight: 230,
+        padding: 24,
+    },
+    centeredText: {
+        color: '#69767D',
+        fontSize: 14,
+        marginTop: 12,
     },
     emptyState: {
         alignItems: 'center',
-        flex: 1,
+        backgroundColor: '#FFFFFF',
+        borderColor: '#EDF0F1',
+        borderRadius: 18,
+        borderWidth: 1,
         justifyContent: 'center',
-        paddingBottom: 48,
+        minHeight: 260,
+        padding: 26,
     },
     emptyTitle: {
         color: '#1F3D4A',
-        fontSize: 20,
+        fontSize: 18,
         fontWeight: '700',
-        marginTop: 18,
+        marginTop: 12,
         textAlign: 'center',
     },
     emptySubtitle: {
-        color: '#6B7280',
-        fontSize: 16,
-        lineHeight: 23,
-        marginTop: 8,
-        maxWidth: 290,
+        color: '#748087',
+        fontSize: 13,
+        lineHeight: 20,
+        marginTop: 7,
+        maxWidth: 420,
         textAlign: 'center',
     },
 });

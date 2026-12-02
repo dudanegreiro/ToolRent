@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { theme } from '@/theme';
 
-export type NavigationItem = 'Perfil' | 'Anunciar' | 'Meus anúncios' | 'Aluguéis' | 'Explorar';
+export type NavigationItem = 'Anunciar' | 'Meus anúncios' | 'Aluguéis' | 'Explorar';
 
 type NavigationOption = {
     label: NavigationItem;
@@ -10,16 +10,15 @@ type NavigationOption = {
 };
 
 type BottomNavBarProps = {
-    activeItem: NavigationItem;
+    activeItem: NavigationItem | null;
     onItemPress: (item: NavigationItem) => void;
 };
 
 const navigationOptions: NavigationOption[] = [
-    { label: 'Perfil', icon: 'account-outline' },
+    { label: 'Explorar', icon: 'compass-outline' },
     { label: 'Anunciar', icon: 'plus-circle-outline' },
     { label: 'Meus anúncios', icon: 'clipboard-text-outline' },
     { label: 'Aluguéis', icon: 'calendar-check-outline' },
-    { label: 'Explorar', icon: 'compass-outline' },
 ];
 
 export default function BottomNavBar({ activeItem, onItemPress }: BottomNavBarProps) {

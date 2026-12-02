@@ -47,7 +47,7 @@ export default function LocationForm({
                         style={styles.standaloneInput}
                         value={neighborhood}
                         onChangeText={onNeighborhoodChange}
-                        placeholder="Ex.: Centro"
+                        placeholder="Ex.: Plano Diretor Sul"
                         placeholderTextColor="#9AA3AD"
                     />
                 </View>
@@ -57,7 +57,7 @@ export default function LocationForm({
                         style={styles.standaloneInput}
                         value={city}
                         onChangeText={onCityChange}
-                        placeholder="Ex.: São Paulo"
+                        placeholder="Ex.: Palmas"
                         placeholderTextColor="#9AA3AD"
                     />
                 </View>

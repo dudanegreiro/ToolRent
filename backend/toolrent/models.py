@@ -52,6 +52,28 @@ class Ferramenta(models.Model):
         related_name="ferramentas"
     )
 
+class Favorito(models.Model):
+    usuario = models.ForeignKey(
+        Usuario,
+        on_delete=models.CASCADE,
+        related_name="favoritos",
+    )
+    ferramenta = models.ForeignKey(
+        Ferramenta,
+        on_delete=models.CASCADE,
+        related_name="favoritos",
+    )
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=('usuario', 'ferramenta'),
+                name='unique_favorito_usuario_ferramenta',
+            ),
+        ]
+        ordering = ('-criado_em',)
+
 class Aluguel(models.Model):
     data_inicio = models.DateField()
     data_fim = models.DateField()

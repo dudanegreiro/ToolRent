@@ -178,7 +178,7 @@ export default function ProfileScreen() {
   const handleLogout = async () => {
     try {
       await logout();
-      router.replace('/login');
+      router.replace('/home');
     } catch (error) {
       Alert.alert(
         'Erro ao sair',
@@ -188,10 +188,6 @@ export default function ProfileScreen() {
   };
 
   const handleNavigation = (item: NavigationItem) => {
-    if (item === 'Perfil') {
-      return;
-    }
-
     if (item === 'Explorar') {
       router.replace('/home');
       return;
@@ -333,7 +329,7 @@ export default function ProfileScreen() {
         </ScrollView>
       )}
 
-      <BottomNavBar activeItem="Perfil" onItemPress={handleNavigation} />
+      <BottomNavBar activeItem={null} onItemPress={handleNavigation} />
     </SafeAreaView>
   );
 }

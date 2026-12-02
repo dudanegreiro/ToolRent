@@ -4,7 +4,7 @@ from django.contrib.auth.hashers import make_password
 from django.core import signing
 from django.test import TestCase
 
-from toolrent.models import Aluguel, Avaliacao, Categoria, Ferramenta, Negociacao, Usuario
+from toolrent.models import Aluguel, Avaliacao, Categoria, Favorito, Ferramenta, Localizacao, Negociacao, Usuario
 
 
 class FerramentaUpdateAPITest(TestCase):
@@ -125,6 +125,117 @@ class FerramentaUpdateAPITest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual([item['id'] for item in response.json()], [self.ferramenta.id])
+
+    def test_endpoints_de_usuario_exigem_sessao_e_isolam_os_dados(self):
+        sem_sessao_lista = self.client.get('/api/usuarios')
+        sem_sessao_perfil = self.client.get(f'/api/usuarios/{self.usuario.id}')
+        sem_sessao_atualizacao = self.client.patch(
+            f'/api/usuarios/{self.usuario.id}',
+            data={'nome': 'Alterado sem sessão'},
+            content_type='application/json',
+        )
+        perfil_proprio = self.client.get(
+            f'/api/usuarios/{self.usuario.id}',
+            **self.authorization_for(self.usuario),
+        )
+        perfil_de_terceiro = self.client.get(
+            f'/api/usuarios/{self.outro_usuario.id}',
+            **self.authorization_for(self.usuario),
+        )
+        lista_autenticada = self.client.get(
+            '/api/usuarios',
+            **self.authorization_for(self.usuario),
+        )
+
+        self.assertEqual(sem_sessao_lista.status_code, 401)
+        self.assertEqual(sem_sessao_perfil.status_code, 401)
+        self.assertEqual(sem_sessao_atualizacao.status_code, 401)
+        self.assertEqual(perfil_proprio.status_code, 200)
+        self.assertEqual(perfil_de_terceiro.status_code, 404)
+        self.assertEqual([item['id'] for item in lista_autenticada.json()], [self.usuario.id])
+        self.usuario.refresh_from_db()
+        self.assertEqual(self.usuario.nome, 'Teste')
+
+    def test_upload_de_foto_exige_sessao(self):
+        response = self.client.post('/api/fotos')
+        self.assertEqual(response.status_code, 401)
+
+    def test_favoritos_exigem_sessao(self):
+        listar = self.client.get('/api/favoritos')
+        adicionar = self.client.put(f'/api/favoritos/{self.ferramenta.id}')
+        remover = self.client.delete(f'/api/favoritos/{self.ferramenta.id}')
+
+        self.assertEqual(listar.status_code, 401)
+        self.assertEqual(adicionar.status_code, 401)
+        self.assertEqual(remover.status_code, 401)
+
+    def test_favoritos_sao_persistidos_idempotentes_e_isolados_por_usuario(self):
+        headers = self.authorization_for(self.usuario)
+        primeira_adicao = self.client.put(f'/api/favoritos/{self.ferramenta_de_outro.id}', **headers)
+        segunda_adicao = self.client.put(f'/api/favoritos/{self.ferramenta_de_outro.id}', **headers)
+        lista_propria = self.client.get('/api/favoritos', **headers)
+        lista_de_terceiro = self.client.get(
+            '/api/favoritos',
+            **self.authorization_for(self.outro_usuario),
+        )
+
+        self.assertEqual(primeira_adicao.status_code, 200)
+        self.assertEqual(segunda_adicao.status_code, 200)
+        self.assertEqual(
+            lista_propria.json(),
+            [{'ferramenta_id': self.ferramenta_de_outro.id}],
+        )
+        self.assertEqual(lista_de_terceiro.json(), [])
+        self.assertEqual(Favorito.objects.count(), 1)
+
+        remocao = self.client.delete(
+            f'/api/favoritos/{self.ferramenta_de_outro.id}',
+            **headers,
+        )
+        remocao_repetida = self.client.delete(
+            f'/api/favoritos/{self.ferramenta_de_outro.id}',
+            **headers,
+        )
+
+        self.assertEqual(remocao.status_code, 200)
+        self.assertEqual(remocao_repetida.status_code, 200)
+        self.assertFalse(Favorito.objects.exists())
+
+    def test_listagem_publica_exibe_bairro_e_cidade_sem_expor_endereco(self):
+        Localizacao.objects.create(
+            endereco='Rua de teste, 123',
+            bairro='Centro',
+            cidade='São Paulo',
+            ferramenta=self.ferramenta_de_outro,
+        )
+
+        response = self.client.get('/api/ferramentas')
+
+        self.assertEqual(response.status_code, 200)
+        tool = next(item for item in response.json() if item['id'] == self.ferramenta_de_outro.id)
+        self.assertEqual(tool['bairro'], 'Centro')
+        self.assertEqual(tool['cidade'], 'São Paulo')
+        self.assertNotIn('endereco', tool)
+
+    def test_login_aceita_usuario_legado_sem_cpf(self):
+        usuario_legado = Usuario.objects.create(
+            nome='Usuário legado',
+            email='legado@email.com',
+            cpf=None,
+            senha=make_password('senha-segura-123'),
+            telefone='11977777777',
+            data_cadastro='2023-01-01',
+        )
+
+        response = self.client.post(
+            '/api/login',
+            data={'email': usuario_legado.email, 'senha': 'senha-segura-123'},
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.json()['cpf'])
+        self.assertTrue(response.json()['token'])
 
     def test_usuario_nao_pode_editar_ferramenta_de_outra_pessoa(self):
         response = self.client.patch(
@@ -750,6 +861,15 @@ class FerramentaUpdateAPITest(TestCase):
 
 
 class CategoriaAPITest(TestCase):
+    def test_criar_categoria_exige_sessao(self):
+        response = self.client.post(
+            '/api/categorias',
+            data={'nome': 'Furadeiras', 'descricao': 'Ferramentas elétricas'},
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 401)
+
     def test_listar_categorias_retorna_categorias_ordenaveis_pelo_cliente(self):
         Categoria.objects.create(
             nome='Furadeiras',
