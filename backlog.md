@@ -81,18 +81,18 @@ Como locatário, quero pesquisar por nome, marca ou modelo.
 
 **Origem:** RF21 e RN17.
 
-**Critério verificável:** a busca é case-insensitive e encontra correspondências em nome, marca ou modelo.
+**Critério verificável:** a busca é case-insensitive e encontra correspondências em nome, marca ou modelo. Resultados são reutilizados somente para a mesma consulta e expiram após 30 segundos.
 
-**Evidência:** teste `busca texto ignora maiusculas e considera nome, marca e modelo` em `tests/exploracao.test.mjs`; filtro `icontains` na API `/api/ferramentas`.
+**Evidência:** teste `busca texto ignora maiusculas e considera nome, marca e modelo` em `tests/exploracao.test.mjs`; `tests/ferramentaHttpCache.test.mjs` confirma que a API HTTP reutiliza o resultado para a mesma consulta e separa chaves de consulta diferentes; filtro `icontains` na API `/api/ferramentas`.
 
 ### US17 — Filtrar ferramentas
 Como locatário, quero combinar categoria, preço e disponibilidade.
 
 **Origem:** RF22, RN18 e RN19.
 
-**Critério verificável:** categoria, faixa de preço e disponibilidade podem ser combinados; mínimo negativo, texto numérico inválido, mínimo maior que máximo e categoria inválida são rejeitados.
+**Critério verificável:** categoria, faixa de preço e disponibilidade podem ser combinados; mínimo negativo, texto numérico inválido, mínimo maior que máximo e categoria inválida são rejeitados. Criar, editar ou excluir uma ferramenta invalida consultas em cache para que os resultados atualizados sejam usados.
 
-**Evidência:** testes em `tests/exploracao.test.mjs` e testes Django de faixa inválida e filtros combinados em `backend/toolrent/tests.py`.
+**Evidência:** `tests/exploracao.test.mjs` e testes Django de faixa inválida e filtros combinados em `backend/toolrent/tests.py`; `tests/ferramentaHttpCache.test.mjs` confirma que criar, atualizar e excluir invalidam consultas; `tests/queryCache.test.mjs` verifica expiração e impede que respostas pendentes obsoletas repovoem o cache.
 
 ### US17.1 — Ordenar resultados da exploração
 Como locatário, quero ordenar anúncios pelo menor ou maior preço.
@@ -294,6 +294,15 @@ Como equipe, queremos evidências do que funcionou e melhorias futuras.
 
 - Não houve mudança em RF20, RF21, RF22 ou RF24 durante esta entrega.
 - Alterações futuras de critérios devem ser incluídas em uma nova história priorizada antes da implementação.
+
+## Registro de qualidade da entrega de cache da exploração
+
+- **Origem:** US15, US16, US17; RF21, RF22 e RN17–RN19; RN35.
+- **Critério verificável:** listagens públicas são cacheadas por URL de consulta com TTL de 30 segundos. Consultas com filtros diferentes usam chaves distintas; criar, editar ou excluir ferramentas invalida o cache. Respostas de consultas iniciadas antes da invalidação não repopulam o cache.
+- **Evidência automatizada (2026-12-02):** `node --import tsx --test tests/queryCache.test.mjs tests/ferramentaHttpCache.test.mjs tests/exploracao.test.mjs` (12 testes aprovados); `npm test` (67 testes aprovados, 0 falhas); `npx tsc --noEmit` (sem erros); `cd backend && tutorial-env/bin/python manage.py test toolrent --verbosity 1` (29 testes aprovados); `git diff --check` (sem erros).
+- **Defeitos identificados:** nenhum nas verificações executadas.
+- **Necessidade pendente, não é defeito:** não foi conduzido teste de utilidade com participante externo ao desenvolvimento.
+- **Mudanças de requisito:** o cache e suas regras de chave, validade e invalidação foram incorporados aos critérios de US16/US17 no backlog e formalizados em RN35; nenhuma necessidade nova ficou sem registro.
 
 ## Registro de qualidade da entrega de gerenciamento de ferramentas próprias
 
