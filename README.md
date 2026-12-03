@@ -8,6 +8,7 @@ O **ToolRent** conecta pessoas que têm ferramentas paradas em casa com pessoas 
 
 ## 📋 Sumário
 
+* [Apresentação](#-apresentação)
 * [Funcionalidades](#-funcionalidades)
 * [Tecnologias](#-tecnologias)
 * [Por que um app universal](#-por-que-um-app-universal)
@@ -20,6 +21,11 @@ O **ToolRent** conecta pessoas que têm ferramentas paradas em casa com pessoas 
 
 ---
 
+## 📊 Apresentação
+
+Os slides com a visão geral do projeto estão disponíveis na raiz do repositório: **[ToolRent – Apresentação (1).pptx](./ToolRent%20%E2%80%93%20Apresenta%C3%A7%C3%A3o%20(1).pptx)**
+
+---
 ## ✨ Funcionalidades
 
 Marcamos aqui o que já está funcionando no app.
